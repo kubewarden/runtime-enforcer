@@ -510,6 +510,14 @@ generated lock file:
 gh aw compile ai-fix --strict
 ```
 
+The [`Update agentic
+workflows`](.github/workflows/update-agentic-workflows.yml) workflow runs `gh aw
+upgrade` every week and opens a pull request when it changes something.
+Renovate does not update the lock files. Read the generated pull request with
+care: check the changes to the `.md` files, and check that the secrets, actions
+and container images listed in the header of each lock file did not grow without
+a reason.
+
 ## Releasing
 
 The [release issue

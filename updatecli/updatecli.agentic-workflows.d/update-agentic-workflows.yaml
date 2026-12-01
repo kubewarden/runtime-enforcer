@@ -1,0 +1,125 @@
+name: Update agentic workflows
+# The pull request branch is updatecli_main_update_agentic_workflows
+pipelineid: update_agentic_workflows
+
+# This pipeline runs "gh aw upgrade". The command recompiles the lock files of
+# the agentic workflows with the latest stable gh-aw release. The compiler
+# pins the actions and the container images in the lock files, and Renovate
+# cannot update them.
+#
+# The workflow installs the latest stable gh-aw release before it runs this
+# pipeline. The source below finds the same release. The target fails when the
+# two versions differ, so the pull request never mixes two releases.
+#
+# The pipeline does not pass --approve to gh-aw. When an upgrade adds a secret
+# or an action to a lock file, the compilation fails and a person must upgrade
+# by hand.
+
+sources:
+  ghaw:
+    name: Get the latest gh-aw release
+    kind: githubrelease
+    spec:
+      owner: github
+      repository: gh-aw
+      token: '{{ requiredEnv "UPDATECLI_GITHUB_TOKEN" }}'
+      typefilter:
+        draft: false
+        prerelease: false
+      versionfilter:
+        kind: semver
+
+targets:
+  upgrade:
+    name: Upgrade the agentic workflows
+    kind: shell
+    scmid: default
+    disablesourceinput: true
+    spec:
+      shell: /bin/bash
+      # gh needs a token to resolve the pins of the actions and the images
+      environments:
+        - name: PATH
+        - name: HOME
+        - name: GH_TOKEN
+      # Exit 0 when nothing changed, 2 when files changed, 1 on errors
+      changedif:
+        kind: exitcode
+        spec:
+          success: 0
+          warning: 2
+          failure: 1
+      command: |
+        set -euo pipefail
+
+        expected='{{ source "ghaw" }}'
+        installed=$(gh aw version | awk '/^gh aw version/ {print $NF}')
+        if [ "$installed" != "$expected" ]; then
+          echo "The runner has gh-aw '$installed' but the latest stable release is '$expected'" >&2
+          exit 1
+        fi
+
+        output=$(gh aw upgrade --no-agent --no-mcp --no-skill 2>&1)
+        echo "$output"
+
+        # gh-aw looks up the digests of the images with docker. When the lookup fails,
+        # it only prints a message and leaves the old digests in the files
+        if grep -q 'Container pins could not be updated' <<<"$output" ||
+          ! jq -e '(.containers // {}) | length > 0' .github/aw/actions-lock.json >/dev/null; then
+          echo "gh-aw did not pin the container images" >&2
+          exit 1
+        fi
+
+        if [ -z "$(git status --porcelain)" ]; then
+          exit 0
+        fi
+        # DRY_RUN is "true" for `updatecli diff` and "false" for `updatecli apply`
+        if [ "$DRY_RUN" != "false" ]; then
+          git restore --staged --worktree .
+          git clean -fdq
+        fi
+        exit 2
+
+scms:
+  default:
+    kind: github
+    spec:
+      user: "{{ .github.author }}"
+      email: "{{ .github.email }}"
+      owner: "{{ .github.owner }}"
+      repository: "runtime-enforcer"
+      branch: "{{ .github.branch }}"
+      token: '{{ requiredEnv "UPDATECLI_GITHUB_TOKEN" }}'
+      commitusingapi: true
+      commitmessage:
+        squash: true
+        type: "build(deps)"
+        title: 'update the agentic workflows with gh-aw {{ source "ghaw" }}'
+        hidecredit: true
+        footers: "Signed-off-by: RuntimeEnforcer bot <runtime-enforcer-bot@users.noreply.github.com>"
+
+actions:
+  openUpdatePR:
+    title: 'build(deps): update the agentic workflows with gh-aw {{ source "ghaw" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      automerge: false
+      mergemethod: squash
+      description: |
+        Run `gh aw upgrade` with gh-aw `{{ source "ghaw" }}`. The command recompiles the
+        agentic workflows. It refreshes the pins of the actions and of the container
+        images in the lock files, and it applies the codemods of gh-aw to the Markdown
+        files.
+
+        Review this pull request with care. The lock files are generated, and they
+        define the security boundary of the agent.
+
+        - Read the changes to the `.md` files. They are the only part that a person
+          wrote. A codemod can change them.
+        - Read the header of each `.lock.yml` file. It lists the secrets, the actions
+          and the container images. Check that the lists did not grow without a reason.
+        - Check that the permissions of the jobs did not change.
+      labels:
+        - "area/dependencies"
+      draft: false

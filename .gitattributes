@@ -1,3 +1,4 @@
 # Exclude vmlinux from github stats
 bpf/vmlinux_generated_arm64.h linguist-vendored
 bpf/vmlinux_generated_x86.h linguist-vendored
+.github/workflows/*.lock.yml linguist-generated=true

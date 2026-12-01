@@ -485,6 +485,31 @@ npm ci
 npx commitlint --from main
 ```
 
+## Get help with a failing CI
+
+The [`AI fix`](.github/workflows/ai-fix.md) agentic workflow looks at a pull
+request whose CI failed and proposes a fix. It never changes the failing pull
+request. It opens a **draft pull request that targets the branch of the failing
+pull request**, and a human reviews and merges it.
+
+It starts in two ways:
+
+- **Automatically**, when the CI of a pull request that Renovate opened fails.
+- **On demand**, when a maintainer adds the `ai-fix` label to any pull request
+  from a branch of this repository. The workflow removes the label. To start a
+  new attempt, close the previous fix pull request and add the label again.
+
+The workflow does nothing when a pull request already targets the branch. If
+the failure looks flaky, or if a human must decide how to fix it, the workflow
+only writes a comment.
+
+The workflow is a Markdown file. After you edit it, compile it and commit the
+generated lock file:
+
+```console
+gh aw compile ai-fix --strict
+```
+
 ## Releasing
 
 The [release issue

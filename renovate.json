@@ -58,6 +58,19 @@
       "matchFileNames": [
         "test/e2e/manifests/otel-collector.yaml"
       ]
+    },
+    {
+      "description": "Disable digest updates (commit-based versions) for Go modules without blocking security bumps",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "digest"
+      ],
+      "matchJsonata": [
+        "$not($exists(vulnerabilityFixVersion) or $exists(isVulnerabilityAlert))"
+      ],
+      "enabled": false
     }
   ]
 }

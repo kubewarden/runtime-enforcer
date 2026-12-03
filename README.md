@@ -88,7 +88,7 @@ The top-level keys of [`values.yaml`](https://github.com/kubewarden/runtime-enfo
 | `controller`        | The controller Deployment: image, replicas, resources, security context, PodDisruptionBudget.                |
 | `agent`             | The agent DaemonSet that loads the eBPF programs on each node: image, capabilities, NRI socket path.         |
 | `debugger`          | An optional debugger Deployment. Disabled by default.                                                        |
-| `learning`          | The `namespaceSelector` that limits the namespaces where learning mode is active.                            |
+| `learning`          | The `namespaceSelector` that limits the namespaces where learning mode is active. Set it to `null` to disable learning. |
 | `priorityClass`     | The PriorityClass shared by the controller and agent pods. A `priorityClassName` overrides it.               |
 
 See the comments in `values.yaml` for the full list of options.

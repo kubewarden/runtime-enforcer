@@ -52,6 +52,25 @@ tests:
           path: "spec.template.spec.containers[0].args"
           content: "--learning-namespace-selector={\"matchLabels\":{\"env\":\"prod\"}}"
 
+  - it: "should fail with an empty learning namespace selector"
+    set:
+      learning:
+        namespaceSelector:
+          matchExpressions: []
+    asserts:
+      - failedTemplate:
+          errorPattern: "learning.namespaceSelector must not be empty"
+
+  - it: "should fail when the override leaves an empty learning namespace selector"
+    set:
+      learning:
+        # null removes the default expression, and the selector becomes {}.
+        namespaceSelector:
+          matchExpressions: null
+    asserts:
+      - failedTemplate:
+          errorPattern: "learning.namespaceSelector must not be empty"
+
   - it: "should include grpc port argument"
     set:
       agent:

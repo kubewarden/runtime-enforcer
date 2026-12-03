@@ -350,7 +350,7 @@ func parseLearningNamespaceSelector(s string) (labels.Selector, error) {
 	}
 	selector, err := metav1.LabelSelectorAsSelector(&ls)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid JSON label selector %q: %w", s, err)
 	}
 
 	if selector.Empty() {

@@ -171,7 +171,7 @@ steps:
 
 safe-outputs:
   github-app:
-    app-id: ${{ secrets.APP_ID }}
+    client-id: ${{ secrets.APP_ID }}
     private-key: ${{ secrets.APP_PRIVATE_KEY }}
   create-pull-request:
     base-branch: ${{ github.event.workflow_run.head_branch || github.head_ref }}

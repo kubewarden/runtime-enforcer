@@ -292,7 +292,7 @@ debugger:
 learning:
   # The default value enables learning inside all namespaces of the cluster.
   # Override namespaceSelector to limit the learning scope.
-  # Set namespaceSelector to {} to disable learning for all namespaces.
+  # Set namespaceSelector to null to disable learning for all namespaces.
   # @schema $ref: $k8s/_definitions.json#/definitions/io.k8s.apimachinery.pkg.apis.meta.v1.LabelSelector
   namespaceSelector:
     # @schema hidden

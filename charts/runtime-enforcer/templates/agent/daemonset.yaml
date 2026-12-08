@@ -25,8 +25,12 @@ spec:
       {{- with include "runtime-enforcer.imagePullSecrets" $ctx }}{{ . | nindent 6 }}{{ end }}
       containers:
       - args:
-        {{- if .Values.learning.namespaceSelector }}
-        - --learning-namespace-selector={{ .Values.learning.namespaceSelector | toJson }}
+        {{- if ne .Values.learning.namespaceSelector nil }}
+        {{- $sel := .Values.learning.namespaceSelector }}
+        {{- if not (or $sel.matchLabels $sel.matchExpressions) }}
+        {{- fail "learning.namespaceSelector must not be empty: set it to null to disable learning" }}
+        {{- end }}
+        - --learning-namespace-selector={{ $sel | toJson }}
         {{- end }}
         - --grpc-port={{ $w.grpcExporterPort }}
         - --grpc-mtls-cert-dir={{ include "runtime-enforcer.grpc.certDir" . }}

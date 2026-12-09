@@ -33,6 +33,26 @@ type Server struct {
 	conf            *Config
 }
 
+func New(
+	logger *slog.Logger,
+	conf *Config,
+	resolver *resolver.Resolver,
+	violationBuffer *violationbuf.Buffer,
+) (*Server, error) {
+	if conf.MTLSEnabled {
+		// Check that the certificate path is valid before starting the server
+		if err := tlsutil.ValidateCertDir(conf.CertDirPath); err != nil {
+			return nil, fmt.Errorf("invalid certificate directory: %w", err)
+		}
+	}
+	return &Server{
+		logger:          logger.With("component", "grpc_exporter"),
+		conf:            conf,
+		resolver:        resolver,
+		violationBuffer: violationBuffer,
+	}, nil
+}
+
 func (s *Server) getConnCredentials() grpc.ServerOption {
 	if !s.conf.MTLSEnabled {
 		return grpc.EmptyServerOption{}
@@ -74,26 +94,6 @@ func (s *Server) getConnCredentials() grpc.ServerOption {
 		},
 	}
 	return grpc.Creds(credentials.NewTLS(tlsConfig))
-}
-
-func New(
-	logger *slog.Logger,
-	conf *Config,
-	resolver *resolver.Resolver,
-	violationBuffer *violationbuf.Buffer,
-) (*Server, error) {
-	if conf.MTLSEnabled {
-		// Check that the certificate path is valid before starting the server
-		if err := tlsutil.ValidateCertDir(conf.CertDirPath); err != nil {
-			return nil, fmt.Errorf("invalid certificate directory: %w", err)
-		}
-	}
-	return &Server{
-		logger:          logger.With("component", "grpc_exporter"),
-		conf:            conf,
-		resolver:        resolver,
-		violationBuffer: violationBuffer,
-	}, nil
 }
 
 func (s *Server) Start(ctx context.Context) error {

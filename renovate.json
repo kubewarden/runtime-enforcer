@@ -16,7 +16,7 @@
   ],
   "packageRules": [
     {
-      "description": "Sherpa CI fix: a person bumps the moio/hammock release and its sherpa-sha256 checksum together; Renovate cannot update the checksum",
+      "description": "updatecli updates Sherpa (updatecli/updatecli.d/sherpa.yaml) because Renovate cannot update sherpa-sha256 together with the release",
       "matchPackageNames": [
         "moio/hammock"
       ],

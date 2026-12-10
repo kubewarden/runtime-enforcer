@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "checkout": {
+    "writable": ["api", "bpf", "cmd", "internal", "pkg", "proto", "test", "coverage"],
+    "protected": [
+      { "glob": "**/go.mod", "reason": "dependencies are maintained by Renovate; propose the change in a comment instead" },
+      { "glob": "**/go.sum", "reason": "the checksums follow go.mod; they must not change on their own" },
+      { "glob": "**/Makefile", "reason": "the build files are maintained by people; propose the change in a comment instead" },
+      { "glob": "**/*.mk", "reason": "the make includes are maintained by people; propose the change in a comment instead" },
+      { "glob": "**/package.json", "reason": "dependencies are maintained by Renovate; propose the change in a comment instead" },
+      { "glob": "**/package-lock.json", "reason": "the lock file follows package.json; it must not change on its own" }
+    ]
+  },
+  "sandbox": {
+    "groups": ["go_runtime", "go_runtime_linux"],
+    "read": ["/opt/hostedtoolcache", "/usr/include"],
+    "caches": ["$HOME/go/pkg"],
+    "created": ["$HOME/.cache/go-build"],
+    "env": ["GOROOT", "GOPATH", "GOFLAGS", "GOTOOLCHAIN", "ENVTEST_INSTALLED_ONLY"],
+    "domains": ["proxy.golang.org", "sum.golang.org", "storage.googleapis.com"]
+  },
+  "pullRequest": {
+    "label": "ai-fix",
+    "titlePrefix": "fix:",
+    "signoff": true,
+    "author": { "name": "Kubewarden bot", "email": "cncf-kubewarden-maintainers@lists.cncf.io" }
+  }
+}

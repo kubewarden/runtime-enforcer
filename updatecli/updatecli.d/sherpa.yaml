@@ -1,0 +1,121 @@
+name: Update Sherpa
+
+# Sherpa is the AI agent of moio/hammock that fixes failing Renovate pull requests. The CI workflow
+# pins each Sherpa part three times: the commit of the `uses:` line, `sherpa-version`, and
+# `sherpa-sha256`. The values must name the same release, so this pipeline updates them together.
+# Renovate is disabled for moio/hammock, see renovate.json.
+
+pipelineid: moio/hammock/sherpa
+
+sources:
+  sherpaTag:
+    # gittag reads the tags over git and needs no API token, like pre-commit.yaml. A tag can exist
+    # before its release has assets. Then the checksum source fails, and the next run retries.
+    name: Get the latest stable release of moio/hammock
+    kind: gittag
+    spec:
+      url: https://github.com/moio/hammock
+      key: name
+      versionfilter:
+        kind: semver
+  sherpaCommit:
+    # Hammock tags are annotated. The `uses:` lines pin the commit, not the tag object.
+    name: Get the commit of the release
+    kind: gittag
+    dependson:
+      - sherpaTag
+    spec:
+      url: https://github.com/moio/hammock
+      key: hash
+      versionfilter:
+        kind: regex
+        pattern: '^{{ source "sherpaTag" }}$'
+  sherpaSha256:
+    name: Get the checksum of sherpa_linux_amd64.tar.gz
+    kind: file
+    dependson:
+      - sherpaTag
+    spec:
+      file: 'https://github.com/moio/hammock/releases/download/{{ source "sherpaTag" }}/checksums.txt'
+      matchpattern: '[0-9a-f]{64}  sherpa_linux_amd64\.tar\.gz'
+    transformers:
+      - findsubmatch:
+          pattern: '^([0-9a-f]{64})'
+          captureindex: 1
+
+conditions:
+  sherpaJobsExist:
+    # The updatecli workflow tests pull requests against main. Skip, instead of fail, until the
+    # Sherpa jobs are on main.
+    name: The CI workflow has the Sherpa jobs
+    kind: file
+    disablesourceinput: true
+    scmid: default
+    spec:
+      file: .github/workflows/ci.yml
+      matchpattern: 'sherpa-sha256: [0-9a-f]{64}'
+
+targets:
+  sherpaUses:
+    name: 'update the Sherpa jobs to {{ source "sherpaTag" }}'
+    kind: file
+    disablesourceinput: true
+    scmid: default
+    spec:
+      file: .github/workflows/ci.yml
+      matchpattern: '(moio/hammock/[^@\s]+)@[0-9a-f]{40} # v\S+'
+      replacepattern: '${1}@{{ source "sherpaCommit" }} # {{ source "sherpaTag" }}'
+  sherpaVersion:
+    name: 'update sherpa-version to {{ source "sherpaTag" }}'
+    kind: file
+    disablesourceinput: true
+    scmid: default
+    spec:
+      file: .github/workflows/ci.yml
+      matchpattern: 'sherpa-version: \S+'
+      replacepattern: 'sherpa-version: {{ source "sherpaTag" }}'
+  sherpaSha256:
+    name: 'update sherpa-sha256 for {{ source "sherpaTag" }}'
+    kind: file
+    disablesourceinput: true
+    scmid: default
+    spec:
+      file: .github/workflows/ci.yml
+      matchpattern: 'sherpa-sha256: [0-9a-f]{64}'
+      replacepattern: 'sherpa-sha256: {{ source "sherpaSha256" }}'
+
+actions:
+  default:
+    title: 'build(deps): update Sherpa to {{ source "sherpaTag" }}'
+    kind: github/pullrequest
+    scmid: default
+    spec:
+      automerge: false
+      mergemethod: squash
+      description: |
+        Automatic update of Sherpa (moio/hammock) to {{ source "sherpaTag" }}.
+
+        The pull request updates the commit, the version, and the checksum of each Sherpa part in the CI workflow.
+        The Sherpa jobs run only when the Test job fails, so the CI of this pull request does not run the new release.
+        Read the release notes before you merge: https://github.com/moio/hammock/releases/tag/{{ source "sherpaTag" }}
+      draft: false
+      labels:
+        - "chore"
+        - "dependencies"
+
+scms:
+  default:
+    kind: github
+    spec:
+      user: "{{ .github.author }}"
+      email: "{{ .github.email }}"
+      owner: "{{ .github.owner }}"
+      repository: "runtime-enforcer"
+      branch: "{{ .github.branch }}"
+      commitusingapi: true
+      commitmessage:
+        type: "build"
+        scope: deps
+        title: "update Sherpa"
+        hidecredit: true
+        footers: "Signed-off-by: RuntimeEnforcer bot <runtime-enforcer-bot@users.noreply.github.com>"

@@ -153,3 +153,73 @@ jobs:
             git --no-pager diff
             exit 1
           fi
+
+  sherpa-collect:
+    name: "Sherpa CI fix: collect"
+    needs: test
+    if: >-
+      ${{ always() && needs.test.result == 'failure'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.user.login == 'renovate[bot]' }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    uses: moio/hammock/.github/workflows/ci-fix-collect.yml@676eb694ac31c932d1cd8923fb09967752bc717e # v1.1.0
+    with:
+      sherpa-version: v1.1.0
+      sherpa-sha256: f17b2dbca94907aec22462e0ffdc8642f6e1507ae5ad15a0a9ce889e251a680d
+
+  sherpa-fix:
+    name: "Sherpa CI fix: fix"
+    needs: sherpa-collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    concurrency:
+      group: sherpa-ci-fix-${{ github.event.pull_request.head.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      copilot-requests: write # only to use the Copilot models
+    env:
+      # custom: make setup-envtest below installs the envtest binaries outside the sandbox;
+      # this keeps setup-envtest inside the sandbox offline, so it needs no GitHub hosts
+      ENVTEST_INSTALLED_ONLY: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      # custom: toolchain of the test job
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+      # custom: system dependencies of the eBPF build, as in the test job
+      - name: Install system dependencies for eBPF build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            libelf-dev \
+            clang \
+            llvm \
+            libbpf-dev
+      # custom: download the envtest binaries of `make test` before the sandbox starts
+      - name: Install envtest binaries
+        run: ENVTEST_INSTALLED_ONLY= make setup-envtest
+      - uses: moio/hammock/actions/ci-fix@676eb694ac31c932d1cd8923fb09967752bc717e # v1.1.0
+        with:
+          sherpa-version: v1.1.0
+          sherpa-sha256: f17b2dbca94907aec22462e0ffdc8642f6e1507ae5ad15a0a9ce889e251a680d
+
+  sherpa-open-pr:
+    name: "Sherpa CI fix: open PR"
+    needs: sherpa-fix
+    permissions: {}
+    uses: moio/hammock/.github/workflows/ci-fix-open-pr.yml@676eb694ac31c932d1cd8923fb09967752bc717e # v1.1.0
+    with:
+      sherpa-version: v1.1.0
+      sherpa-sha256: f17b2dbca94907aec22462e0ffdc8642f6e1507ae5ad15a0a9ce889e251a680d
+    secrets:
+      app-id: ${{ secrets.APP_ID }}
+      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}

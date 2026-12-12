@@ -1,6 +1,6 @@
 module github.com/kubewarden/runtime-enforcer
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/anchore/go-collections v0.1.1

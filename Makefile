@@ -198,7 +198,7 @@ ENVTEST_K8S_VERSION ?= $(shell go list -m -f "{{ .Version }}" k8s.io/api | awk -
 # renovate: datasource=go depName=github.com/losisin/helm-values-schema-json/v2
 HELM_VALUES_SCHEMA_JSON_VERSION ?= v2.6.1
 # renovate: datasource=go depName=github.com/bufbuild/buf
-BUF_VERSION ?= v1.75.0
+BUF_VERSION ?= v1.76.0
 
 ## Tool Binaries
 # go run builds the pinned version when needed and caches it. As a result, a

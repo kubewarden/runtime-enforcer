@@ -1,0 +1,48 @@
+name: Open release PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for example: v0.13.0 or v0.13.0-rc1)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  open-release-pr:
+    name: Open PR to release RuntimeEnforcer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check release version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          # SemVer 2.0.0 with a "v" prefix. Each prerelease identifier must not
+          # be empty, and a numeric identifier must not have a leading zero.
+          SEMVER_NUM='(0|[1-9][0-9]*)'
+          SEMVER_ID='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          SEMVER_RE="^v${SEMVER_NUM}\.${SEMVER_NUM}\.${SEMVER_NUM}(-${SEMVER_ID}(\.${SEMVER_ID})*)?$"
+          if ! [[ "$RELEASE_VERSION" =~ $SEMVER_RE ]]; then
+            echo "::error title=Invalid release version::$RELEASE_VERSION is not a valid SemVer vX.Y.Z or vX.Y.Z-<prerelease> version"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Updatecli in the runner
+        uses: updatecli/updatecli-action@61b386bb42dc7da99f679617a8139e0f167172df # v3.13.0
+
+      - name: Open release PR with Updatecli
+        env:
+          UPDATECLI_GITHUB_APP_CLIENT_ID: ${{ secrets.APP_ID }}
+          UPDATECLI_GITHUB_APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+          UPDATECLI_GITHUB_APP_INSTALLATION_ID: "${{ secrets.APP_INSTALLATION_ID }}"
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: "updatecli compose apply --file updatecli/updatecli-compose.release.yaml"

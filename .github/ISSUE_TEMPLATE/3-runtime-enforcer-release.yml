@@ -17,15 +17,15 @@ body:
         This issue tracks the release of a new version of Runtime Enforcer. Please follow the checklist below to ensure a smooth release process.
         - [ ] Make sure CI is green
         - [ ] Verify that release-drafter already prepared a *draft* release with the version tag with release notes.
-        - [ ] Tag runtime-enforcer (manually, through `git tag -s -a -m "<VERSION>" <VERSION>` and `git push --tags`)
+        - [ ] Run the "Open release PR (open-release-pr.yml)" workflow with the release version.
+          - [ ] Check if agent, controller and debugger's image versions are correctly bumped.
+          - [ ] Check if app version and chart version are correctly bumped.
+          - [ ] Check if CI for the release PR is green. If so, merge it.
+        - [ ] Tag runtime-enforcer on the merged release PR commit (manually, through `git tag -s -a -m "<VERSION>" <VERSION>` and `git push --tags`)
         - [ ] Verify the "Create a new release for RuntimeEnforcer (release.yml)" workflow completes without problem
           - [ ] Verify the draft release is now published
           - [ ] Verify that the container images are published on ghcr.io
-        - [ ] Check if updatecli opens a PR updating the Helm charts with the correct changes.
-          - [ ] Check if agent and controller's image versions are correctly bumped.
-          - [ ] Check if app version and chart version are correctly bumped.
-          - [ ] Check if CI for the Helm chart PR is green. If so, merge it.
-        - [ ] Verify the "Sync Helm chart to kubewarden/helm-charts" workflow ran after the merge and opened a "runtime-enforcer helm chart update" PR in [kubewarden/helm-charts](https://github.com/kubewarden/helm-charts/pulls).
+        - [ ] Check if the release opens a "runtime-enforcer helm chart update" Sync PR in [kubewarden/helm-charts](https://github.com/kubewarden/helm-charts/pulls).
           - [ ] If it did not, trigger the [update-runtime-enforcer](https://github.com/kubewarden/helm-charts/actions/workflows/update-runtime-enforcer.yaml) workflow manually.
           - [ ] Check if CI for the helm-charts PR is green. If so, merge it.
         - [ ] Verify that helm release is correctly created and new version in helm repo is accessible.

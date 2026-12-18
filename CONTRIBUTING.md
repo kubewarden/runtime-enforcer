@@ -489,9 +489,18 @@ npx commitlint --from main
 
 The [release issue
 template](.github/ISSUE_TEMPLATE/3-runtime-enforcer-release.yml) documents the
-release process. Open a new issue from that template to track a release. The
-[release workflow](.github/workflows/release.yml) starts when you push a
-`v*.*.*` tag.
+release process. Open a new issue from that template to track a release. In
+summary:
+
+1. Run the [open release PR workflow](.github/workflows/open-release-pr.yml)
+   with the release version. It opens a PR that bumps the Helm chart.
+2. Merge the release PR.
+3. Push a `v*.*.*` tag on the merged commit. The
+   [release workflow](.github/workflows/release.yml) builds the images and
+   publishes the release.
+4. After a successful release, the release workflow starts the chart sync in
+   [kubewarden/helm-charts](https://github.com/kubewarden/helm-charts). Review
+   and merge the Sync PR that it opens.
 
 ## Additional Resources
 

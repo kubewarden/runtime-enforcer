@@ -9,7 +9,26 @@ on:
       - 'v*.*.*'
 
 jobs:
+  version-check:
+    name: Check the Helm chart appVersion
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the chart appVersion against the tag
+        run: |
+          APP_VERSION=$(yq '.appVersion' charts/runtime-enforcer/Chart.yaml)
+          if [ "$APP_VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error title=Invalid chart appVersion::charts/runtime-enforcer/Chart.yaml appVersion ($APP_VERSION) does not match the tag ($GITHUB_REF_NAME). Merge the release PR before you push the tag."
+            exit 1
+          fi
+
   build:
+    needs: [version-check]
     permissions:
       contents: read # Checkout the source
       packages: write # Pushing images to ghcr.io
@@ -213,13 +232,33 @@ jobs:
               prerelease: isPreRelease,
               make_latest: !isPreRelease
             });
-  update-charts:
+  sync-helm-charts:
+    name: Trigger Helm chart sync workflow
     needs: [create-release]
-    uses: $/.github/workflows/update-charts.yml
-    permissions:
-      contents: write # for updatecli to update the repository
-      pull-requests: write # for updatecli to create a PR
-    secrets:
-      APP_ID: ${{ secrets.APP_ID }}
-      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
-      APP_INSTALLATION_ID: ${{ secrets.APP_INSTALLATION_ID }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: generate-token
+        with:
+          client-id: ${{ secrets.APP_ID }} # zizmor: ignore[secrets-outside-env]
+          private-key: ${{ secrets.APP_PRIVATE_KEY }} # zizmor: ignore[secrets-outside-env]
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            helm-charts
+          # The minimum permission to send a repository_dispatch to helm-charts.
+          permission-contents: write
+      - name: Trigger chart sync
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          SOURCE_REPO: ${{ github.repository }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          jq -n \
+            --arg source_repo "$SOURCE_REPO" \
+            --arg tag "$GITHUB_REF_NAME" \
+            '{"event_type":"release-runtime-enforcer","client_payload":{"source_repo":$source_repo,"tag":$tag}}' \
+            > payload.json
+          gh api "repos/$REPO_OWNER/helm-charts/dispatches" \
+            -X POST \
+            --input payload.json

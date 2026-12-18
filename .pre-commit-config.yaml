@@ -24,6 +24,6 @@ repos:
           - --all-lines
         files: ^bpf/.*\.c$
   - repo: https://github.com/yoheimuta/protolint
-    rev: 16197ccc0462ba1fb4084435d788bdf05f52b5b5 # v0.59.1
+    rev: 337e451903e1ee13dc20858bb10422627dd452b3 # v0.60.0
     hooks:
       - id: protolint

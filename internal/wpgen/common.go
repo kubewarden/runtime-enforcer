@@ -78,10 +78,11 @@ func (o *scanOptions) platform() string {
 }
 
 func (o *scanOptions) validate() []error {
+	errs := o.denyOptions.validate()
 	if err := imagescan.ValidateSources(o.Sources); err != nil {
-		return []error{err}
+		errs = append(errs, err)
 	}
-	return nil
+	return errs
 }
 
 // draftOptions are the flags of the commands that draft a policy.

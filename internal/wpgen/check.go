@@ -66,7 +66,8 @@ the image. This happens after an image update that removes a file.
 
 The exit code is also 1 when an allowed path matches the deny list, even if
 the image contains the file. The deny list has the built-in groups that are
-on by default. Run "wpgen deny-groups" to see the groups.
+on by default, and the files given with --deny-list. Run "wpgen deny-groups"
+to see the groups.
 
 The exit code is also 1 when a container of the workload has no rules in the
 policy, for example a new container. The enforcer does not protect such a
@@ -101,6 +102,9 @@ standard error. The last lines on standard error are the verdict.`,
 
   # Also fail when the policy allows a shell, but allow curl and wget
   wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --deny-group shells --skip-deny-group download-tools
+
+  # Also fail when the policy allows a path of your own deny list
+  wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --deny-list ./deny.yaml
 
   # Write the report as JSON, with the executables that the policy does not allow
   wpgen check ./policy.yaml --workload ./deploy/nginx.yaml -o json --list-not-allowed`,
@@ -176,7 +180,7 @@ func runCheck(
 		return err
 	}
 
-	deny, err := opts.load()
+	deny, err := opts.load(ctx)
 	if err != nil {
 		return err
 	}

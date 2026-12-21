@@ -92,7 +92,7 @@ func runWorkload(
 		return err
 	}
 
-	deny, err := opts.load()
+	deny, err := opts.load(ctx)
 	if err != nil {
 		return err
 	}

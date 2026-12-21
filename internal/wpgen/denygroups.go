@@ -1,7 +1,9 @@
 package wpgen
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -35,7 +37,7 @@ func newDenyGroupsCmd(g *globalOptions) *cobra.Command {
 
 The deny list has the paths that a policy must never allow. wpgen image and
 wpgen workload leave them out of the drafts, wpgen check fails when a policy
-allows them, and wpgen prune removes them from policies.
+allows them, and wpgen check --fix removes them from policies.
 
 The deny list contains groups. Each group has a unique name and its own
 paths. If you select or skip a group, the other groups do not change. wpgen
@@ -45,6 +47,7 @@ interpreters. All the commands accept the same flags to choose the groups:
 
   --deny-group             also deny these groups, for example opt-in groups
   --skip-deny-group        do not deny these groups
+  --deny-list              add the paths and the groups of a file
   --no-builtin-deny-list   do not use the built-in groups at all
 
 The denied groups are the groups that are on by default, plus --deny-group,
@@ -55,18 +58,21 @@ wpgen denies the commands of a group in /bin, /sbin, /usr/bin, /usr/sbin,
 resolve symbolic links.
 
 The table shows all the groups, and whether the flags deny them. With -o yaml
-or -o json, wpgen writes the denied groups as a deny list document.`,
+or -o json, wpgen writes the denied groups and paths as a deny list file. To
+keep the same deny list when you update wpgen, use this file with
+--no-builtin-deny-list and --deny-list.`,
 		Example: `  # List the groups
   wpgen deny-groups
 
   # Show which groups a selection denies
   wpgen deny-groups --deny-group shells,python --skip-deny-group download-tools
 
-  # Write the denied groups as YAML
-  wpgen deny-groups -o yaml`,
+  # Freeze the deny list in a file, and use it in CI
+  wpgen deny-groups -o yaml > deny.yaml
+  wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --no-builtin-deny-list --deny-list ./deny.yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runDenyGroups(opts, g.streams(cmd.OutOrStdout(), cmd.ErrOrStderr()))
+			return runDenyGroups(cmd.Context(), opts, g.streams(cmd.OutOrStdout(), cmd.ErrOrStderr()))
 		},
 	}
 
@@ -79,20 +85,24 @@ or -o json, wpgen writes the denied groups as a deny list document.`,
 }
 
 func (o *denyGroupsOptions) validate() error {
+	errs := o.denyOptions.validate()
 	switch o.Output {
 	case outputTable, outputYAML, outputJSON:
-		return nil
 	default:
-		return fmt.Errorf("invalid output format %q: must be %q, %q or %q",
-			o.Output, outputTable, outputYAML, outputJSON)
+		errs = append(errs, fmt.Errorf("invalid output format %q: must be %q, %q or %q",
+			o.Output, outputTable, outputYAML, outputJSON))
 	}
+	return errors.Join(errs...)
 }
 
-func runDenyGroups(opts *denyGroupsOptions, s streams) error {
+func runDenyGroups(ctx context.Context, opts *denyGroupsOptions, s streams) error {
 	if err := opts.validate(); err != nil {
 		return err
 	}
-	sources := opts.sources()
+	sources, err := opts.sources(ctx)
+	if err != nil {
+		return err
+	}
 	groups, err := denylist.Select(sources, opts.selection())
 	if err != nil {
 		return err
@@ -140,8 +150,8 @@ func renderDenyGroupsTable(out io.Writer, p painter, groups []denylist.SelectedG
 }
 
 // renderDenyListDocument writes the denied groups and the ungrouped paths as
-// a deny list document. The groups are not opt-in in the document, because
-// the document lists only the denied groups.
+// a deny list document. The groups are not opt-in in the document, so that
+// the document denies them when it is used with --deny-list.
 func renderDenyListDocument(
 	out io.Writer,
 	format string,

@@ -41,8 +41,8 @@ regular files that have an execute permission bit set, and that are ELF
 programs or start with "#!". wpgen skips the shared libraries, and the
 files that are neither programs nor scripts. Use --include-libraries and
 --include-unknown to keep them. The policy never allows the paths of the
-deny list. The deny list has the built-in groups that are on by default. Run
-"wpgen deny-groups" to see the groups.
+deny list. The deny list has the built-in groups that are on by default, and
+the files given with --deny-list. Run "wpgen deny-groups" to see the groups.
 
 The output is a draft. Review the allowed paths, and remove the ones that the
 workload does not run.
@@ -104,7 +104,7 @@ func runImage(ctx context.Context, input string, opts *imageOptions, s streams) 
 		return err
 	}
 
-	deny, err := opts.load()
+	deny, err := opts.load(ctx)
 	if err != nil {
 		return err
 	}

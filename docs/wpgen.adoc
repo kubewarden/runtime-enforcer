@@ -319,9 +319,45 @@ wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --skip-deny-group downl
 wpgen workload ./deploy/app.yaml --deny-group shells,python,perl,node,php > policies.yaml
 ```
 
-To see which groups a selection denies, give the same flags to `wpgen deny-groups`. The `DENIED` column shows the result. With `-o yaml` or `-o json`, `wpgen deny-groups` writes the denied groups as a deny list document.
+To see which groups a selection denies, give the same flags to `wpgen deny-groups`. The `DENIED` column shows the result.
 
-The built-in groups can change in a new version of `wpgen`. So, after an update, `wpgen check` can fail on a policy that passed before.
+The built-in groups can change in a new version of `wpgen`. So, after an update, `wpgen check` can fail on a policy that passed before. To keep the same deny list, freeze it in a file. See <<freeze-deny-list>>.
+
+[[own-deny-lists]]
+=== Your own deny lists
+
+You can write your own deny list file, with paths and groups:
+
+```yaml
+apiVersion: wpgen.kubewarden.io/v1alpha1
+kind: DenyList
+paths:               # always denied
+  - /usr/sbin/*      # a glob pattern
+groups:
+  - name: app-tools
+    description: Tools of the image that the application must not run.
+    commands: [migrate, seed]
+    paths: [/opt/app/bin/debug]
+  - name: app-debug
+    optIn: true      # denied only with --deny-group app-debug
+    commands: [pprof]
+```
+
+The file can be YAML or JSON. Each path is an absolute, clean path, or a glob pattern with the syntax of Go `path.Match`. In `path.Match` patterns, `*` and `?` do not match `/`, and `[a-z]` matches a character range. A command is a file name, or a glob pattern of file names. A group name has lowercase words separated by dashes. Unknown fields cause an error, so a typo does not allow an unintended path.
+
+All commands accept `--deny-list FILE`. If you have more than one file, repeat the flag. `wpgen` adds the files to the built-in groups. A group name must be unique across the built-in groups and all the files. `--deny-group` and `--skip-deny-group` also work with the groups of your files. A path is denied if one of the denied groups or files denies it.
+
+To use only your files, add `--no-builtin-deny-list`.
+
+[[freeze-deny-list]]
+=== Freeze the deny list
+
+With `-o yaml` or `-o json`, `wpgen deny-groups` writes the denied groups and paths as a deny list file. Use this file with `--no-builtin-deny-list`, so that a CI job gives the same result with all the versions of `wpgen`:
+
+```bash
+wpgen deny-groups -o yaml --deny-group shells > deny.yaml
+wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --no-builtin-deny-list --deny-list ./deny.yaml
+```
 
 === Drafts
 

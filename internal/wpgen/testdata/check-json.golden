@@ -19,6 +19,7 @@
         "/usr/local/go/bin/go",
         "/usr/local/go/bin/gofmt"
       ],
+      "denied": [],
       "stale": [
         {
           "path": "/bin/sh",
@@ -46,6 +47,7 @@
       "executables": [
         "/bin/busybox"
       ],
+      "denied": [],
       "stale": [],
       "skipped": [],
       "notAllowedCount": 96

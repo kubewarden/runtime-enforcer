@@ -10,6 +10,7 @@ import (
 	"github.com/kubewarden/runtime-enforcer/api/v1alpha1"
 	"github.com/kubewarden/runtime-enforcer/internal/imagescan"
 	"github.com/kubewarden/runtime-enforcer/internal/workloadparse"
+	"github.com/kubewarden/runtime-enforcer/internal/wpgen/denylist"
 )
 
 // checkedContainer is a container of the policy with its image.
@@ -23,10 +24,19 @@ type checkedContainer struct {
 type containerReport struct {
 	checkedContainer
 
+	// Denied are the allowed paths that match the deny list, whatever the
+	// image contains.
+	Denied []string
+	// DeniedBy maps the denied paths to the entry of the deny list that
+	// matches them.
+	DeniedBy map[string]denylist.Entry
 	// Stale are the allowed paths that are not executables in the image.
 	Stale []string
 	// Links maps the stale paths that are symbolic links to their real path.
 	Links map[string]string
+	// ExecutableLinks are the Links whose real path is an executable in the
+	// image. Only these links can be replaced by their real path.
+	ExecutableLinks map[string]string
 	// Libraries are the allowed paths that are shared libraries, when the
 	// scan options skip them.
 	Libraries []string
@@ -46,6 +56,8 @@ type checkResult struct {
 
 	Policy     *v1alpha1.WorkloadPolicy
 	Containers []containerReport
+	// DenyList is true when the check used a deny list.
+	DenyList bool
 }
 
 // workloadMatch is the result of the match of the containers of the policy
@@ -66,6 +78,15 @@ func (r *checkResult) stale() int {
 	n := 0
 	for _, c := range r.Containers {
 		n += len(c.Stale)
+	}
+	return n
+}
+
+// denied returns the number of denied paths of all the containers.
+func (r *checkResult) denied() int {
+	n := 0
+	for _, c := range r.Containers {
+		n += len(c.Denied)
 	}
 	return n
 }
@@ -148,6 +169,7 @@ func checkContainers(
 	ctx context.Context,
 	containers []checkedContainer,
 	opts *scanOptions,
+	deny *denylist.DenyList,
 	stderr io.Writer,
 ) ([]containerReport, error) {
 	var images []string
@@ -170,13 +192,20 @@ func checkContainers(
 
 	reports := make([]containerReport, 0, len(containers))
 	for _, c := range containers {
-		reports = append(reports, compare(c, scanned[c.Image]))
+		reports = append(reports, compare(c, scanned[c.Image], deny))
 	}
 	return reports, nil
 }
 
-func compare(c checkedContainer, s *scannedImage) containerReport {
-	report := containerReport{checkedContainer: c, Links: map[string]string{}}
+// compare sorts the allowed paths of the container by status. A path of
+// the deny list is denied, whatever the image contains.
+func compare(c checkedContainer, s *scannedImage, deny *denylist.DenyList) containerReport {
+	report := containerReport{
+		checkedContainer: c,
+		Links:            map[string]string{},
+		ExecutableLinks:  map[string]string{},
+		DeniedBy:         map[string]denylist.Entry{},
+	}
 
 	allowed := map[string]bool{}
 	for _, p := range c.Allowed {
@@ -184,6 +213,11 @@ func compare(c checkedContainer, s *scannedImage) containerReport {
 			continue
 		}
 		allowed[p] = true
+		if entry, denied := deny.Match(p); denied {
+			report.Denied = append(report.Denied, p)
+			report.DeniedBy[p] = entry
+			continue
+		}
 		if _, found := slices.BinarySearch(s.Executables, p); found {
 			report.Executables = append(report.Executables, p)
 			continue
@@ -200,8 +234,12 @@ func compare(c checkedContainer, s *scannedImage) containerReport {
 		report.Stale = append(report.Stale, p)
 		if target, isLink := s.Links[p]; isLink {
 			report.Links[p] = target
+			if _, isExecutable := slices.BinarySearch(s.Executables, target); isExecutable {
+				report.ExecutableLinks[p] = target
+			}
 		}
 	}
+	slices.Sort(report.Denied)
 	slices.Sort(report.Executables)
 	slices.Sort(report.Stale)
 	slices.Sort(report.Libraries)

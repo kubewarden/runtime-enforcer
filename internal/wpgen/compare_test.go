@@ -10,6 +10,7 @@ import (
 	"github.com/kubewarden/runtime-enforcer/internal/imagescan"
 	"github.com/kubewarden/runtime-enforcer/internal/types/workloadkind"
 	"github.com/kubewarden/runtime-enforcer/internal/workloadparse"
+	"github.com/kubewarden/runtime-enforcer/internal/wpgen/denylist"
 )
 
 // tinyImage is a scanned image with one executable of each kind.
@@ -86,7 +87,7 @@ func TestCompare(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := compare(checked(tt.allowed...), tinyImage())
+			got := compare(checked(tt.allowed...), tinyImage(), nil)
 			assert.Equal(t, tt.expected.Executables, got.Executables)
 			assert.Equal(t, tt.expected.Stale, got.Stale)
 			assert.Equal(t, tt.expected.Libraries, got.Libraries)
@@ -142,7 +143,7 @@ func TestCompareSnapshot(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			report := compare(checked(allowed...), scannedFromSnapshot(t, snapshot, tt.opts, allowed))
+			report := compare(checked(allowed...), scannedFromSnapshot(t, snapshot, tt.opts, allowed), nil)
 			assert.Equal(t, tt.executables, report.Executables)
 			assert.Equal(t, tt.stale, report.Stale)
 			assert.Equal(t, tt.libraries, report.Libraries)
@@ -152,15 +153,51 @@ func TestCompareSnapshot(t *testing.T) {
 	}
 }
 
+// TestCompareDenied checks that a path of the deny list is denied, whatever
+// the image contains, and that the image executables of the deny list that the
+// policy does not allow stay not allowed.
+func TestCompareDenied(t *testing.T) {
+	t.Parallel()
+
+	deny := testDenyList(t, "/bin/tool", "/usr/bin/*", "/bin/sh")
+	got := compare(checked("/bin/busybox", "/bin/tool", "/usr/bin/gone", "/bin/sh"), tinyImage(), deny)
+
+	assert.Equal(t, []string{"/bin/sh", "/bin/tool", "/usr/bin/gone"}, got.Denied)
+	assert.Equal(t, map[string]denylist.Entry{
+		"/bin/sh":       {Pattern: "/bin/sh"},
+		"/bin/tool":     {Pattern: "/bin/tool"},
+		"/usr/bin/gone": {Pattern: "/usr/bin/*"},
+	}, got.DeniedBy)
+	assert.Equal(t, []string{"/bin/busybox"}, got.Executables)
+	assert.Empty(t, got.Stale, "a denied path is not also stale")
+	assert.Empty(t, got.Links, "the symbolic links of the deny list are matched as written")
+	assert.Equal(t, []string{"/entrypoint.sh"}, got.NotAllowed)
+}
+
+// TestCompareExecutableLinks checks that only a link to an executable of the
+// image can be replaced by its real path.
+func TestCompareExecutableLinks(t *testing.T) {
+	t.Parallel()
+
+	image := tinyImage()
+	image.Links["/etc/link"] = "/etc/plain.txt"
+
+	got := compare(checked("/bin/sh", "/etc/link"), image, nil)
+	assert.Equal(t, map[string]string{"/bin/sh": "/bin/busybox", "/etc/link": "/etc/plain.txt"}, got.Links)
+	assert.Equal(t, map[string]string{"/bin/sh": "/bin/busybox"}, got.ExecutableLinks)
+}
+
 func TestContainerRows(t *testing.T) {
 	t.Parallel()
 
 	report := compare(
-		checked("/usr/bin/gone", "/bin/busybox", "/etc/ca.crt", "/bin/sh", "/lib/libz.so.1"),
+		checked("/usr/bin/gone", "/bin/busybox", "/etc/ca.crt", "/bin/sh", "/lib/libz.so.1", "/usr/local/bin/bad"),
 		tinyImage(),
+		testDenyList(t, "/usr/local/*/*"),
 	)
 
 	assert.Equal(t, []checkRow{
+		{Path: "/usr/local/bin/bad", Status: statusDenied, Note: "in the deny list as /usr/local/*/*"},
 		{Path: "/bin/sh", Status: statusStale, Note: "symbolic link to /bin/busybox, the enforcer reports the target"},
 		{Path: "/usr/bin/gone", Status: statusStale, Note: "not an executable in the image"},
 		{Path: "/etc/ca.crt", Status: statusSkipped, Note: "neither a program nor a script, see --include-unknown"},

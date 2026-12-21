@@ -13,11 +13,11 @@ import (
 
 const decoderBufferSize = 4096
 
-// ForEachObject calls fn for each object of a stream of YAML or JSON
-// documents, in order. Empty documents are ignored, and the items of a List
-// are passed one by one. The errors of fn are returned with the number of
-// the document.
-func ForEachObject(r io.Reader, fn func(obj *unstructured.Unstructured) error) error {
+// ForEachDocument calls fn for each document of a stream of YAML or JSON
+// documents, in order. Empty documents are ignored. A List is passed as one
+// document: use ListItems to read its items. The errors of fn are returned
+// with the number of the document.
+func ForEachDocument(r io.Reader, fn func(doc *unstructured.Unstructured) error) error {
 	decoder := yaml.NewYAMLOrJSONDecoder(r, decoderBufferSize)
 	for doc := 1; ; doc++ {
 		obj := &unstructured.Unstructured{}
@@ -31,23 +31,37 @@ func ForEachObject(r io.Reader, fn func(obj *unstructured.Unstructured) error) e
 		if len(obj.Object) == 0 {
 			continue
 		}
-
-		objects := []*unstructured.Unstructured{obj}
-		if obj.IsList() {
-			if objects, err = listItems(obj); err != nil {
-				return fmt.Errorf("document %d: %w", doc, err)
-			}
-		}
-
-		for _, o := range objects {
-			if err = fn(o); err != nil {
-				return fmt.Errorf("document %d: %w", doc, err)
-			}
+		if err = fn(obj); err != nil {
+			return fmt.Errorf("document %d: %w", doc, err)
 		}
 	}
 }
 
-func listItems(list *unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
+// ForEachObject calls fn for each object of a stream of YAML or JSON
+// documents, in order. Empty documents are ignored, and the items of a List
+// are passed one by one. The errors of fn are returned with the number of
+// the document.
+func ForEachObject(r io.Reader, fn func(obj *unstructured.Unstructured) error) error {
+	return ForEachDocument(r, func(doc *unstructured.Unstructured) error {
+		objects := []*unstructured.Unstructured{doc}
+		if doc.IsList() {
+			var err error
+			if objects, err = ListItems(doc); err != nil {
+				return err
+			}
+		}
+		for _, o := range objects {
+			if err := fn(o); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ListItems returns the items of a List. An item shares its fields with the
+// list, so a change of a field of an item also changes the list.
+func ListItems(list *unstructured.Unstructured) ([]*unstructured.Unstructured, error) {
 	var items []*unstructured.Unstructured
 	err := list.EachListItem(func(o runtime.Object) error {
 		u, ok := o.(*unstructured.Unstructured)

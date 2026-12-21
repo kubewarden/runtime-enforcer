@@ -1,0 +1,89 @@
+# The built-in deny list of wpgen.
+#
+# Each group covers only its own entries. A path must not be in two groups.
+# wpgen denies the commands of a group in each directory of CommandDirs.
+# wpgen denies the groups without "optIn" by default, so these groups must
+# only contain programs that a production container almost never runs. The
+# opt-in groups contain programs that many workloads need, for example shells
+# and interpreters.
+apiVersion: wpgen.kubewarden.io/v1alpha1
+kind: DenyList
+groups:
+  - name: network-tools
+    description: These tools can open reverse shells, scan networks and capture traffic.
+    commands: [nc, ncat, netcat, nc.openbsd, nc.traditional, socat, telnet, nmap, masscan, tcpdump, tshark, ftp, tftp]
+
+  - name: download-tools
+    description: These tools download files. Some health checks use curl or wget.
+    commands: [curl, wget, aria2c]
+
+  - name: remote-access
+    description: These tools open remote shells and copy files to other hosts.
+    commands: [ssh, scp, sftp, sshd, rsh, rlogin, rsync]
+
+  - name: os-package-managers
+    description: The package managers of the operating system install new programs.
+    commands: [apt, apt-get, aptitude, dpkg, dpkg-deb, yum, dnf, microdnf, rpm, zypper, apk, pacman]
+
+  - name: compilers
+    description: Compilers, assemblers, linkers and build tools make new programs.
+    commands: [gcc, "gcc-[0-9]*", g++, "g++-[0-9]*", cc, c++, clang, "clang-[0-9]*", clang++, tcc, ld, as, make, cmake]
+
+  - name: debuggers
+    description: Debuggers and tracers read and change other processes.
+    commands: [gdb, strace, ltrace, perf, bpftrace, bpftool]
+
+  - name: privilege-escalation
+    description: These tools run commands as another user. gosu and su-exec are not in this group, because entrypoints use them to drop privileges.
+    commands: [sudo, su, doas, pkexec, setcap, capsh, newgrp]
+
+  - name: namespace-tools
+    description: These tools change namespaces, mounts and kernel modules. They can help a process escape from its container.
+    commands: [nsenter, unshare, chroot, pivot_root, mount, umount, insmod, modprobe, rmmod, kmod]
+
+  - name: container-clients
+    description: These programs are clients of container runtimes and of Kubernetes.
+    commands: [docker, ctr, crictl, nerdctl, podman, runc, kubectl]
+
+  - name: account-management
+    description: These tools create or change users, groups and passwords.
+    commands: [useradd, userdel, usermod, adduser, deluser, groupadd, groupdel, groupmod, passwd, chpasswd, chage]
+
+  - name: scheduling
+    description: These tools schedule commands to run later.
+    commands: [crontab, at, batch]
+
+  - name: shells
+    description: Many entrypoints and probes run one of these command shells.
+    optIn: true
+    commands: [sh, bash, dash, ash, zsh, ksh, csh, tcsh, fish]
+
+  - name: python
+    description: These programs are Python interpreters.
+    optIn: true
+    commands: [python, "python2*", "python3*"]
+
+  - name: ruby
+    description: These programs are Ruby interpreters.
+    optIn: true
+    commands: [ruby, "ruby[0-9]*", irb]
+
+  - name: perl
+    description: These programs are Perl interpreters.
+    optIn: true
+    commands: [perl, "perl5*"]
+
+  - name: node
+    description: These programs are JavaScript runtimes.
+    optIn: true
+    commands: [node, nodejs, deno, bun]
+
+  - name: php
+    description: These programs are PHP interpreters for the command line.
+    optIn: true
+    commands: [php, "php[0-9]*"]
+
+  - name: language-package-managers
+    description: These programs are package managers of programming languages. Some workloads start with them, for example "npm start".
+    optIn: true
+    commands: [npm, npx, yarn, pnpm, pip, "pip3*", pipx, gem, bundle, bundler, composer, cargo]

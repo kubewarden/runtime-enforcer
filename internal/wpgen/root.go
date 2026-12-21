@@ -56,6 +56,7 @@ variables.`,
 	cmd.AddCommand(newImageCmd(g))
 	cmd.AddCommand(newWorkloadCmd(g))
 	cmd.AddCommand(newCheckCmd(g))
+	cmd.AddCommand(newDenyGroupsCmd(g))
 
 	return cmd
 }

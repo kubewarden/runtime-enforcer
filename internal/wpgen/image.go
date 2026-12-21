@@ -40,7 +40,9 @@ of the pod. The policy allows the programs and the scripts of the image: the
 regular files that have an execute permission bit set, and that are ELF
 programs or start with "#!". wpgen skips the shared libraries, and the
 files that are neither programs nor scripts. Use --include-libraries and
---include-unknown to keep them.
+--include-unknown to keep them. The policy never allows the paths of the
+deny list. The deny list has the built-in groups that are on by default. Run
+"wpgen deny-groups" to see the groups.
 
 The output is a draft. Review the allowed paths, and remove the ones that the
 workload does not run.
@@ -102,10 +104,16 @@ func runImage(ctx context.Context, input string, opts *imageOptions, s streams) 
 		return err
 	}
 
+	deny, err := opts.load()
+	if err != nil {
+		return err
+	}
+
 	scanned, err := scanImage(ctx, input, &opts.scanOptions, nil, s.err)
 	if err != nil {
 		return err
 	}
+	drafted := newDraftedContainer(opts.ContainerName, input, scanned, deny)
 
 	policyName := opts.Name
 	var noNameReason error
@@ -119,7 +127,7 @@ func runImage(ctx context.Context, input string, opts *imageOptions, s streams) 
 	}
 
 	policy, err := policydraft.New(policyName, opts.Namespace, opts.Mode, map[string][]string{
-		opts.ContainerName: scanned.Executables,
+		opts.ContainerName: drafted.Executables,
 	})
 	if err != nil {
 		return err
@@ -130,9 +138,7 @@ func runImage(ctx context.Context, input string, opts *imageOptions, s streams) 
 	}
 
 	fmt.Fprintln(s.err)
-	printDraftSummary(s.err, s.errPainter, []draftedContainer{
-		{Label: opts.ContainerName, Image: input, Scanned: scanned},
-	}, opts.WarnThreshold)
+	printDraftSummary(s.err, s.errPainter, []draftedContainer{drafted}, opts.WarnThreshold, deny.Len() > 0)
 	if noNameReason != nil {
 		fmt.Fprintf(s.err, "\n%s %v.\nThe policy name is %q. Use --name, or edit metadata.name.\n",
 			s.errPainter.warning("WARNING:"), noNameReason, placeholderPolicyName)

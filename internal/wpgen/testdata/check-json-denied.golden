@@ -1,0 +1,31 @@
+{
+  "policy": {
+    "name": "api"
+  },
+  "containers": [
+    {
+      "name": "main",
+      "init": false,
+      "image": "tiny:1",
+      "allowed": [
+        "/bin/busybox",
+        "/bin/tool"
+      ],
+      "executables": [
+        "/bin/busybox"
+      ],
+      "denied": [
+        {
+          "path": "/bin/tool",
+          "entry": "/bin/t*",
+          "group": "tools"
+        }
+      ],
+      "stale": [],
+      "skipped": [],
+      "notAllowedCount": 1
+    }
+  ],
+  "containersOnlyInPolicy": [],
+  "containersOnlyInWorkload": []
+}

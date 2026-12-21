@@ -138,7 +138,7 @@ func TestCheckCmdImage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "sidecar")
 	assert.NotContains(t, stdout, "/usr/bin/busybox", "only the chosen container is checked")
-	assert.Contains(t, stderr, "No allowed path is stale.")
+	assert.Contains(t, stderr, "No allowed path is stale or denied.")
 }
 
 // TestCheckCmdReportWriteError checks that a report that cannot be written
@@ -226,7 +226,7 @@ func TestCheckCmdErrors(t *testing.T) {
 			args: func(t *testing.T) []string {
 				return []string{writePolicies(t, policy)}
 			},
-			err: "at least one of the flags in the group [workload image] is required",
+			err: "at least one of --workload or --image is required (or use --fix)",
 		},
 		{
 			name: "both --workload and --image",

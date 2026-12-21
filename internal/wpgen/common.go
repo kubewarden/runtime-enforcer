@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/anchore/stereoscope/pkg/image"
@@ -15,6 +17,7 @@ import (
 	"github.com/kubewarden/runtime-enforcer/internal/imagescan"
 	"github.com/kubewarden/runtime-enforcer/internal/policydraft"
 	"github.com/kubewarden/runtime-enforcer/internal/types/policymode"
+	"github.com/kubewarden/runtime-enforcer/internal/wpgen/denylist"
 )
 
 const defaultWarnThreshold = 50
@@ -26,6 +29,8 @@ const (
 
 // scanOptions are the flags of all the commands that scan images.
 type scanOptions struct {
+	denyOptions
+
 	Platform         string
 	Sources          []string
 	IncludeLibraries bool
@@ -33,6 +38,7 @@ type scanOptions struct {
 }
 
 func (o *scanOptions) addFlags(flags *pflag.FlagSet) {
+	o.denyOptions.addFlags(flags)
 	flags.StringVar(&o.Platform, "platform", "",
 		"Platform to select from a multi-platform image (default: linux/<host architecture>)")
 	flags.StringSliceVar(&o.Sources, "image-src", imagescan.DefaultSources,
@@ -212,6 +218,48 @@ type draftedContainer struct {
 	Label   string
 	Image   string
 	Scanned *scannedImage
+	// Executables are the executables that the policy allows: the ones of
+	// the image without the denied ones.
+	Executables []string
+	// Denied are the executables of the image that the deny list removed.
+	Denied []string
+	// DeniedBy maps the denied executables to the entry that matches them.
+	DeniedBy map[string]denylist.Entry
+}
+
+// newDraftedContainer removes the denied executables of the image.
+func newDraftedContainer(label, image string, scanned *scannedImage, deny *denylist.DenyList) draftedContainer {
+	kept, denied := deny.Filter(scanned.Executables)
+	deniedBy := make(map[string]denylist.Entry, len(denied))
+	for _, p := range denied {
+		deniedBy[p], _ = deny.Match(p)
+	}
+	return draftedContainer{
+		Label: label, Image: image, Scanned: scanned, Executables: kept, Denied: denied, DeniedBy: deniedBy,
+	}
+}
+
+// ungroupedLabel names the denied paths that belong to no group.
+const ungroupedLabel = "ungrouped paths"
+
+// deniedByGroup returns the number of denied executables of each group, as
+// "group (count)", sorted by group.
+func deniedByGroup(containers []draftedContainer) string {
+	counts := map[string]int{}
+	for _, c := range containers {
+		for _, p := range c.Denied {
+			group := c.DeniedBy[p].Group
+			if group == "" {
+				group = ungroupedLabel
+			}
+			counts[group]++
+		}
+	}
+	parts := make([]string, 0, len(counts))
+	for _, group := range slices.Sorted(maps.Keys(counts)) {
+		parts = append(parts, fmt.Sprintf("%s (%d)", group, counts[group]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // containerLabel returns the name of the container, with a mark for init
@@ -225,25 +273,44 @@ func containerLabel(name string, init bool) string {
 
 // printDraftSummary prints a table with the number of executables of each
 // container, hints for the skipped files, and a warning for each container
-// with more executables than the threshold.
-func printDraftSummary(w io.Writer, p painter, containers []draftedContainer, warnThreshold int) {
+// with more executables than the threshold. The table has a column with the
+// denied executables when showDenied is true, that is when a deny list is
+// used.
+func printDraftSummary(w io.Writer, p painter, containers []draftedContainer, warnThreshold int, showDenied bool) {
 	const (
 		executables = "Executables"
+		denied      = "Denied"
 		libraries   = "Skipped libraries"
 		other       = "Skipped other"
 	)
-	t := newTable(table.Row{headerContainer, "Image", executables, libraries, other},
-		alignRight(executables, libraries, other)...)
+	header := table.Row{headerContainer, "Image", executables}
+	counts := []string{executables, libraries, other}
+	if showDenied {
+		header = append(header, denied)
+		counts = append(counts, denied)
+	}
+	header = append(header, libraries, other)
+	t := newTable(header, alignRight(counts...)...)
 
-	var skippedLibraries, skippedUnknown int
+	var skippedLibraries, skippedUnknown, deniedCount int
 	for _, c := range containers {
 		l := c.Scanned.skippedCount(imagescan.KindLibrary)
 		u := c.Scanned.skippedCount(imagescan.KindUnknown)
-		t.AppendRow(table.Row{c.Label, c.Image, len(c.Scanned.Executables), l, u})
+		row := table.Row{c.Label, c.Image, len(c.Executables)}
+		if showDenied {
+			row = append(row, len(c.Denied))
+		}
+		t.AppendRow(append(row, l, u))
 		skippedLibraries += l
 		skippedUnknown += u
+		deniedCount += len(c.Denied)
 	}
 	renderTable(w, t)
+
+	if deniedCount > 0 {
+		fmt.Fprintln(w, count(deniedCount, "executable was removed by the deny list: ",
+			"executables were removed by the deny list: ")+deniedByGroup(containers)+".")
+	}
 
 	if skippedLibraries > 0 {
 		fmt.Fprintf(w, "Use --%s to keep the skipped shared libraries.\n", includeLibrariesFlag)
@@ -253,7 +320,7 @@ func printDraftSummary(w io.Writer, p painter, containers []draftedContainer, wa
 			includeUnknownFlag)
 	}
 	for _, c := range containers {
-		if count := len(c.Scanned.Executables); warnThreshold > 0 && count > warnThreshold {
+		if count := len(c.Executables); warnThreshold > 0 && count > warnThreshold {
 			fmt.Fprintf(w, "\n%s container %s allows %d executables. A learned policy is usually\n"+
 				"much smaller. Review the list before you switch the policy to protect mode.\n",
 				p.warning("WARNING:"), c.Label, count)

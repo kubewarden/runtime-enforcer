@@ -30,21 +30,23 @@ func printMismatches(w io.Writer, p painter, result *checkResult) {
 }
 
 // printVerdict prints the result of the check. It returns an error, already
-// reported, when an allowed path is stale, or when a container of the
+// reported, when an allowed path is denied or stale, or when a container of the
 // workload has no rules in the policy: the enforcer does not protect such a
 // container. Then it adds a note for each thing that the check did not cover.
 func printVerdict(w io.Writer, p painter, result *checkResult) error {
 	var problems []string
 
+	if denied := result.denied(); denied > 0 {
+		msg := count(denied, "allowed path is in the deny list", "allowed paths are in the deny list")
+		printContainerPaths(w, p, msg, result.Containers, func(r containerReport) []string { return r.Denied })
+		fmt.Fprintln(w, "Use 'wpgen check --fix' to remove them from the policy.")
+		problems = append(problems, msg)
+	}
+
 	if stale := result.stale(); stale > 0 {
 		msg := count(stale, "allowed path is not an executable in the images",
 			"allowed paths are not executables in the images")
-		fmt.Fprintf(w, "\n%s\n", p.failure(msg+":"))
-		for _, r := range result.Containers {
-			if len(r.Stale) > 0 {
-				fmt.Fprintf(w, "  %s: %s\n", containerLabel(r.Name, r.Init), strings.Join(r.Stale, ", "))
-			}
-		}
+		printContainerPaths(w, p, msg, result.Containers, func(r containerReport) []string { return r.Stale })
 		problems = append(problems, msg)
 	}
 
@@ -61,7 +63,11 @@ func printVerdict(w io.Writer, p painter, result *checkResult) error {
 	}
 
 	if len(problems) == 0 {
-		fmt.Fprintf(w, "\n%s\n", p.success("No allowed path is stale."))
+		verdict := "No allowed path is stale."
+		if result.DenyList {
+			verdict = "No allowed path is stale or denied."
+		}
+		fmt.Fprintf(w, "\n%s\n", p.success(verdict))
 	}
 
 	var notes []string
@@ -88,6 +94,23 @@ func printVerdict(w io.Writer, p painter, result *checkResult) error {
 	return nil
 }
 
+// printContainerPaths prints the failure message, then the paths of each
+// container that has some.
+func printContainerPaths(
+	w io.Writer,
+	p painter,
+	msg string,
+	containers []containerReport,
+	paths func(containerReport) []string,
+) {
+	fmt.Fprintf(w, "\n%s\n", p.failure(msg+":"))
+	for _, r := range containers {
+		if list := paths(r); len(list) > 0 {
+			fmt.Fprintf(w, "  %s: %s\n", containerLabel(r.Name, r.Init), strings.Join(list, ", "))
+		}
+	}
+}
+
 // count returns n followed by the singular or the plural text.
 func count(n int, singular, plural string) string {
 	if n == 1 {
@@ -97,6 +120,7 @@ func count(n int, singular, plural string) string {
 }
 
 const (
+	statusDenied     = "denied"
 	statusStale      = "stale"
 	statusSkipped    = "skipped"
 	statusOK         = "ok"
@@ -118,6 +142,13 @@ type checkRow struct {
 // that need an action first. The paths of each status are sorted.
 func containerRows(r containerReport, listNotAllowed bool) []checkRow {
 	var rows []checkRow
+	for _, p := range r.Denied {
+		note := "in the deny list as " + r.DeniedBy[p].Pattern
+		if group := r.DeniedBy[p].Group; group != "" {
+			note = "in deny group " + group
+		}
+		rows = append(rows, checkRow{Path: p, Status: statusDenied, Note: note})
+	}
 	for _, p := range r.Stale {
 		note := "not an executable in the image"
 		if target, isLink := r.Links[p]; isLink {
@@ -187,22 +218,22 @@ func renderCheckTable(out io.Writer, p painter, result *checkResult, listNotAllo
 	renderTable(w, paths)
 	fmt.Fprintln(w)
 
-	counts := []string{"Allowed", "OK", "Stale", "Skipped", "Not allowed"}
+	counts := []string{"Allowed", "OK"}
+	if result.DenyList {
+		counts = append(counts, "Denied")
+	}
+	counts = append(counts, "Stale", "Skipped", "Not allowed")
 	header := table.Row{headerContainer, "Image"}
 	for _, c := range counts {
 		header = append(header, c)
 	}
 	summary := newTable(header, alignRight(counts...)...)
 	for _, r := range result.Containers {
-		summary.AppendRow(table.Row{
-			containerLabel(r.Name, r.Init),
-			r.Image,
-			len(r.Allowed),
-			len(r.Executables),
-			len(r.Stale),
-			len(r.Libraries) + len(r.Unknown),
-			len(r.NotAllowed),
-		})
+		row := table.Row{containerLabel(r.Name, r.Init), r.Image, len(r.Allowed), len(r.Executables)}
+		if result.DenyList {
+			row = append(row, len(r.Denied))
+		}
+		summary.AppendRow(append(row, len(r.Stale), len(r.Libraries)+len(r.Unknown), len(r.NotAllowed)))
 	}
 	renderTable(w, summary)
 
@@ -215,6 +246,14 @@ func renderCheckTable(out io.Writer, p painter, result *checkResult, listNotAllo
 type jsonPolicy struct {
 	Name      string `json:"name"`
 	Namespace string `json:"namespace,omitempty"`
+}
+
+type jsonDeniedPath struct {
+	Path string `json:"path"`
+	// Entry is the entry of the deny list that matches the path.
+	Entry string `json:"entry"`
+	// Group is the group of the entry, if it has one.
+	Group string `json:"group,omitempty"`
 }
 
 type jsonStalePath struct {
@@ -234,6 +273,7 @@ type jsonContainer struct {
 	Image           string            `json:"image"`
 	Allowed         []string          `json:"allowed"`
 	Executables     []string          `json:"executables"`
+	Denied          []jsonDeniedPath  `json:"denied"`
 	Stale           []jsonStalePath   `json:"stale"`
 	Skipped         []jsonSkippedPath `json:"skipped"`
 	NotAllowedCount int               `json:"notAllowedCount"`
@@ -271,9 +311,14 @@ func renderCheckJSON(w io.Writer, result *checkResult, listNotAllowed bool) erro
 			Image:           r.Image,
 			Allowed:         nonNil(r.Allowed),
 			Executables:     nonNil(r.Executables),
+			Denied:          []jsonDeniedPath{},
 			Stale:           []jsonStalePath{},
 			Skipped:         []jsonSkippedPath{},
 			NotAllowedCount: len(r.NotAllowed),
+		}
+		for _, p := range r.Denied {
+			entry := r.DeniedBy[p]
+			c.Denied = append(c.Denied, jsonDeniedPath{Path: p, Entry: entry.Pattern, Group: entry.Group})
 		}
 		for _, p := range r.Stale {
 			c.Stale = append(c.Stale, jsonStalePath{Path: p, LinkTarget: r.Links[p]})

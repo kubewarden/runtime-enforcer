@@ -219,6 +219,7 @@ wpgen check ./policy.yaml --image ghcr.io/example/api:2.3.0 --container-name api
 
 The `STATUS` column has one of these values:
 
+* `denied`: the path is in the deny list, even if the image contains the file. The `NOTE` column names the deny group. See <<deny-list>>.
 * `stale`: the path is not an executable in the image. A path can be stale after an image update.
 * `skipped`: the path is a shared library or an unknown file. `wpgen` skips these kinds, unless you use `--include-libraries` or `--include-unknown`. A skipped path does not change the exit code.
 * `ok`: the path is an executable in the image.
@@ -237,7 +238,7 @@ When an allowed path is a symbolic link in the image, the `NOTE` column says so:
 
 The enforcer reports only real paths. Replace the link with the real path in the policy.
 
-The exit code is `1` when at least one allowed path is not an executable in the image, or when a container of the workload has no rules in the policy. Otherwise it is `0`. A CI job can use the exit code to stop a change that makes a policy stale, or that adds a container that the policy does not protect.
+The exit code is `1` if an allowed path is in the deny list, if an allowed path is not an executable in the image, or if a container of the workload has no rules in the policy. Otherwise the exit code is `0`. A CI job can use the exit code to stop a change that makes a policy stale, or that adds a container that the policy does not protect.
 
 When you stop `wpgen` with Ctrl-C, or with the `SIGTERM` signal, all the commands stop and the exit code is `130`.
 
@@ -253,6 +254,7 @@ The default format, `-o table`, is for people. For a machine-readable report, us
       "image": "docker.io/library/nginx:1.27",
       "allowed": ["/usr/local/bin/wait-for-it.sh", "/usr/sbin/nginx", "/usr/sbin/nginx-debug"],
       "executables": ["/usr/sbin/nginx"],
+      "denied": [],
       "stale": [
         {"path": "/usr/local/bin/wait-for-it.sh"},
         {"path": "/usr/sbin/nginx-debug"}
@@ -267,8 +269,94 @@ The default format, `-o table`, is for people. For a machine-readable report, us
 ```
 
 * `executables` are the allowed paths that are executables in the image.
+* `denied` are the allowed paths that are in the deny list, with the matching `entry` and its `group`. See <<deny-list>>.
 * `stale` are the allowed paths that are not. `linkTarget` is set when the path is a symbolic link.
 * `skipped` are the allowed paths that are shared libraries or unknown files, with their `kind`.
 * `notAllowed`, the list of the executables that the policy does not allow, is present only with `--list-not-allowed`.
 
 The exit code is the same as with the table report.
+
+[[deny-list]]
+== Deny list
+
+The deny list has the executables that a policy must never allow, for example `curl`, `nc`, or `gcc`. `wpgen` uses it in all the commands:
+
+* `wpgen image` and `wpgen workload` leave the denied executables out of the drafts.
+* `wpgen check` reports the denied paths that a policy allows, and fails.
+* `wpgen check --fix` removes the denied paths from existing policies.
+
+=== Deny groups
+
+The deny list is made of groups. Each group has a unique name and its own paths. When you add or skip a group, the other groups do not change.
+
+`wpgen` has built-in groups. Most of them are on by default. They contain programs that a production container almost never runs: network tools, downloaders, remote shells, package managers of the operating system, compilers, debuggers, tools that run commands as another user, tools that change namespaces or mounts, clients of container runtimes and of Kubernetes, tools that change user accounts, and tools that schedule commands.
+
+The opt-in groups are not denied by default, because many workloads run their programs. These groups are `shells`, `python`, `ruby`, `perl`, `node`, `php`, and `language-package-managers`.
+
+To see all the groups, with their commands and their descriptions, run:
+
+```bash
+wpgen deny-groups
+```
+
+A group names commands, for example `curl`. `wpgen` denies each command in `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`, and `/usr/local/sbin`. A command can be a glob pattern, for example `python3*`. `wpgen` matches paths as written and does not resolve symbolic links. For example, in an Alpine image `/usr/bin/wget` is a link to `/bin/busybox`. The enforcer reports `/bin/busybox`, so the deny list cannot deny `wget` there.
+
+=== Choose the groups
+
+All the commands accept the same flags:
+
+* `--deny-group NAMES`: also deny these groups, for example opt-in groups.
+* `--skip-deny-group NAMES`: do not deny these groups.
+* `--no-builtin-deny-list`: do not use the built-in groups at all.
+
+The two group flags accept comma-separated names, and you can repeat them. The denied groups are the groups that are on by default, plus `--deny-group`, minus `--skip-deny-group`. The order of the flags does not matter. If you name a group in both flags, or a group that does not exist, `wpgen` stops with an error.
+
+```bash
+# Allow curl and wget, for example for a health check
+wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --skip-deny-group download-tools
+
+# Also deny the shells and all the interpreters except Ruby
+wpgen workload ./deploy/app.yaml --deny-group shells,python,perl,node,php > policies.yaml
+```
+
+To see which groups a selection denies, give the same flags to `wpgen deny-groups`. The `DENIED` column shows the result. With `-o yaml` or `-o json`, `wpgen deny-groups` writes the denied groups as a deny list document.
+
+The built-in groups can change in a new version of `wpgen`. So, after an update, `wpgen check` can fail on a policy that passed before.
+
+=== Drafts
+
+`wpgen image` and `wpgen workload` leave the denied executables out of the draft policies. The summary table shows a `DENIED` column. A line below the table counts the excluded executables of each group:
+
+```text
+2 executables were removed by the deny list: download-tools (1), network-tools (1).
+```
+
+=== Check
+
+`wpgen check` reports each allowed path from the deny list as `denied`. It reports `denied` even if the image contains the file, and sets the exit code to `1`.
+
+If the image contains a denied executable and the policy does not allow it, `wpgen` reports the path as `not allowed`. This is the expected state.
+
+=== Fix existing policies
+
+`wpgen check --fix` fixes issues in existing policies.
+
+Without `--workload` or `--image`, it removes denied paths from policies without reading container images:
+
+```bash
+# Write the fixed policies to standard output
+wpgen check ./policy.yaml --fix > fixed.yaml
+
+# Or rewrite the file in place
+wpgen check ./policy.yaml --fix --in-place
+```
+
+When you pass `--workload` or `--image`, it also removes stale paths and replaces symbolic links with their real paths in the image. `wpgen` replaces a link only when the real path is an executable in the image and is not in the deny list. Otherwise it removes the link, because the enforcer never reports the path of a link:
+
+```bash
+wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --fix --in-place
+```
+
+The policy can come from standard input. In that case, use `-` as the file name.
+
+The input file can contain multiple documents. A `List` counts as one document that has many items. `wpgen` fixes each `WorkloadPolicy` and `WorkloadPolicyProposal`, also inside a `List`. A proposal remains a proposal, and a `List` remains a `List`. `wpgen` keeps the content of all other documents. It writes the fields of all documents in alphabetical order and removes comments. It lists the fixed paths, with their groups, on standard error.

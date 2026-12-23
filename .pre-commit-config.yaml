@@ -12,7 +12,7 @@ repos:
         language_version: 1.27.5
         stages: [pre-commit]
   - repo: https://github.com/cpp-linter/cpp-linter-hooks
-    rev: 39af3a0ccba955660d7635b6bd37faf729f033ba # v1.11.0
+    rev: 01c8ef31dac019580f6d67fa5eba8b843e6093df # v1.11.1
     hooks:
       - id: clang-format
         args:

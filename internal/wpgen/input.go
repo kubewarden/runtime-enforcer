@@ -2,6 +2,7 @@ package wpgen
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 )
@@ -24,6 +25,23 @@ func openInput(ctx context.Context, file string, stdin io.Reader) (io.ReadCloser
 		return nil, err
 	}
 	return &namedInput{Reader: newContextReader(ctx, f), file: f}, nil
+}
+
+// readInput reads all the input named by file, as openInput does. A command
+// that needs the input more than once reads it here once, because standard
+// input cannot be read again, and a file can change between two reads.
+func readInput(ctx context.Context, file string, stdin io.Reader) ([]byte, error) {
+	r, err := openInput(ctx, file, stdin)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read %s: %w", file, err)
+	}
+	return data, nil
 }
 
 // namedInput is a file with the reads of a contextReader.

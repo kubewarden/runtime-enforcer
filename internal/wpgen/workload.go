@@ -11,6 +11,7 @@ import (
 	"github.com/kubewarden/runtime-enforcer/api/v1alpha1"
 	"github.com/kubewarden/runtime-enforcer/internal/policydraft"
 	"github.com/kubewarden/runtime-enforcer/internal/workloadparse"
+	"github.com/kubewarden/runtime-enforcer/internal/wpgen/denylist"
 )
 
 const stdinFile = "-"
@@ -45,7 +46,8 @@ Each policy has one entry per container and init container. Each image is
 scanned once, also when more containers use it. As with wpgen image, the
 policy allows the programs and the scripts of the image, and skips the
 shared libraries and the other files, unless you use --include-libraries or
---include-unknown.
+--include-unknown. The policies never allow the paths of the deny list, as
+with wpgen image.
 
 The output is a draft. Review the allowed paths of each policy, and remove the
 ones that the workload does not run.
@@ -90,6 +92,11 @@ func runWorkload(
 		return err
 	}
 
+	deny, err := opts.load(ctx)
+	if err != nil {
+		return err
+	}
+
 	workloads, err := readWorkloads(ctx, file, stdin, s.err)
 	if err != nil {
 		return err
@@ -118,7 +125,7 @@ func runWorkload(
 	for _, w := range drafted {
 		executables := make(map[string][]string, len(w.Containers))
 		for _, c := range w.Containers {
-			executables[c.Name] = scanned[c.Image].Executables
+			executables[c.Name], _ = deny.Filter(scanned[c.Image].Executables)
 		}
 		policy, newErr := policydraft.New(w.PolicyName, w.Namespace, opts.Mode, executables)
 		if newErr != nil {
@@ -132,7 +139,7 @@ func runWorkload(
 	}
 
 	for _, w := range drafted {
-		printWorkloadSummary(s.err, s.errPainter, w, scanned, opts.WarnThreshold)
+		printWorkloadSummary(s.err, s.errPainter, w, scanned, deny, opts.WarnThreshold)
 	}
 	printDraftNotice(s.err, s.errPainter)
 	return nil
@@ -233,19 +240,17 @@ func printWorkloadSummary(
 	p painter,
 	d draftedWorkload,
 	scanned map[string]*scannedImage,
+	deny *denylist.DenyList,
 	warnThreshold int,
 ) {
 	fmt.Fprintf(w, "\n%s %s (namespace %s), policy %s\n", d.Kind, d.Name, namespaceLabel(d.Namespace), d.PolicyName)
 
 	containers := make([]draftedContainer, 0, len(d.Containers))
 	for _, c := range d.Containers {
-		containers = append(containers, draftedContainer{
-			Label:   containerLabel(c.Name, c.Init),
-			Image:   c.Image,
-			Scanned: scanned[c.Image],
-		})
+		containers = append(containers,
+			newDraftedContainer(containerLabel(c.Name, c.Init), c.Image, scanned[c.Image], deny))
 	}
-	printDraftSummary(w, p, containers, warnThreshold)
+	printDraftSummary(w, p, containers, warnThreshold, deny.Len() > 0)
 
 	if d.LabelPresent {
 		fmt.Fprintf(w, "\nThe pod template already has the label %s: %s\n", v1alpha1.PolicyLabelKey, d.PolicyName)

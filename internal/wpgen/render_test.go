@@ -8,6 +8,7 @@ import (
 
 	"github.com/kubewarden/runtime-enforcer/api/v1alpha1"
 	"github.com/kubewarden/runtime-enforcer/internal/imagescan"
+	"github.com/kubewarden/runtime-enforcer/internal/wpgen/denylist"
 )
 
 // snapshotResult is a check of a policy against the scan fixture of a real
@@ -40,7 +41,7 @@ func snapshotResult(t *testing.T) *checkResult {
 	}
 	for _, c := range []checkedContainer{main, setup} {
 		result.Containers = append(result.Containers,
-			compare(c, scannedFromSnapshot(t, snapshot, scanOptions{}, c.Allowed)))
+			compare(c, scannedFromSnapshot(t, snapshot, scanOptions{}, c.Allowed), nil))
 	}
 	return result
 }
@@ -54,7 +55,20 @@ func tinyResult() *checkResult {
 		OnlyInPolicy:   []string{"removed"},
 		OnlyInWorkload: []string{"sidecar"},
 		Containers: []containerReport{
-			compare(checked("/bin/busybox", "/etc/ca.crt"), tinyImage()),
+			compare(checked("/bin/busybox", "/etc/ca.crt"), tinyImage(), nil),
+		},
+	}
+}
+
+// deniedResult is a check with a deny list: one allowed path is denied.
+func deniedResult(t *testing.T) *checkResult {
+	t.Helper()
+
+	return &checkResult{
+		Policy:   &v1alpha1.WorkloadPolicy{Name: "api"},
+		DenyList: true,
+		Containers: []containerReport{
+			compare(checked("/bin/busybox", "/bin/tool"), tinyImage(), testDenyGroup(t, "tools", "/bin/t*")),
 		},
 	}
 }
@@ -82,6 +96,8 @@ func TestRenderCheck(t *testing.T) {
 			format:         outputJSON,
 			listNotAllowed: true,
 		},
+		{name: "check-table-denied", result: deniedResult, format: outputTable},
+		{name: "check-json-denied", result: deniedResult, format: outputJSON},
 	}
 
 	for _, tt := range tests {
@@ -104,11 +120,16 @@ func TestPrintVerdict(t *testing.T) {
 
 	clean := tinyResult()
 	clean.OnlyInPolicy, clean.OnlyInWorkload = nil, nil
-	clean.Containers = []containerReport{compare(checked("/bin/busybox"), tinyImage())}
+	clean.Containers = []containerReport{compare(checked("/bin/busybox"), tinyImage(), nil)}
 
 	notChecked := tinyResult()
 	notChecked.OnlyInWorkload = nil
 	notChecked.Containers = clean.Containers
+
+	cleanDenyList := tinyResult()
+	cleanDenyList.OnlyInPolicy, cleanDenyList.OnlyInWorkload = nil, nil
+	cleanDenyList.Containers = clean.Containers
+	cleanDenyList.DenyList = true
 
 	staleAndNewContainer := snapshotResult(t)
 	staleAndNewContainer.Workload = `Deployment "web"`
@@ -120,6 +141,8 @@ func TestPrintVerdict(t *testing.T) {
 		err    string
 	}{
 		{name: "verdict-clean", result: clean},
+		{name: "verdict-clean-deny-list", result: cleanDenyList},
+		{name: "verdict-denied", result: deniedResult(t), err: "1 allowed path is in the deny list"},
 		{name: "verdict-stale", result: snapshotResult(t), err: "2 allowed paths are not executables in the images"},
 		{
 			// tinyResult has a container only in the workload, a container
@@ -172,7 +195,7 @@ func TestRenderCheckJSONEmptyLists(t *testing.T) {
 	result := tinyResult()
 	result.OnlyInPolicy, result.OnlyInWorkload = nil, nil
 	result.Containers = []containerReport{
-		compare(checked("/bin/busybox", "/bin/tool", "/entrypoint.sh"), tinyImage()),
+		compare(checked("/bin/busybox", "/bin/tool", "/entrypoint.sh"), tinyImage(), nil),
 	}
 
 	var out bytes.Buffer
@@ -189,9 +212,14 @@ func TestPrintDraftSummary(t *testing.T) {
 	tests := []struct {
 		name string
 		opts scanOptions
+		deny *denylist.Document
 	}{
 		{name: "draft-summary"},
 		{name: "draft-summary-include", opts: scanOptions{IncludeLibraries: true, IncludeUnknown: true}},
+		{name: "draft-summary-denied", deny: &denylist.Document{
+			Paths:  []string{"/bin/busybox"},
+			Groups: []denylist.Group{{Name: "go-tools", Paths: []string{"/usr/local/go/pkg/tool/*/*"}}},
+		}},
 	}
 
 	for _, tt := range tests {
@@ -201,11 +229,16 @@ func TestPrintDraftSummary(t *testing.T) {
 			scanned := scannedFromSnapshot(t, snapshot, tt.opts, nil)
 			small := &scannedImage{Executables: []string{"/bin/app"}, Skipped: map[string]imagescan.Kind{}}
 
+			var deny *denylist.DenyList
+			if tt.deny != nil {
+				deny = testDenyListOf(t, tt.deny)
+			}
+
 			var out bytes.Buffer
 			printDraftSummary(&out, painter{}, []draftedContainer{
-				{Label: "main", Image: snapshot.Image, Scanned: scanned},
-				{Label: containerLabel("setup", true), Image: "setup:1", Scanned: small},
-			}, defaultWarnThreshold)
+				newDraftedContainer("main", snapshot.Image, scanned, deny),
+				newDraftedContainer(containerLabel("setup", true), "setup:1", small, deny),
+			}, defaultWarnThreshold, deny.Len() > 0)
 			assertGolden(t, tt.name, out.String())
 		})
 	}

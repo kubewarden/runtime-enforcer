@@ -1,0 +1,4 @@
+
+1 allowed path is in the deny list:
+  main: /bin/tool
+Use 'wpgen check --fix' to remove them from the policy.

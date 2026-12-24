@@ -6,6 +6,7 @@ This document contains the help content for the `wpgen` command-line program.
 
 * <<wpgen,`wpgen`>>
 * <<wpgen-check,`wpgen check`>>
+* <<wpgen-deny-groups,`wpgen deny-groups`>>
 * <<wpgen-image,`wpgen image`>>
 * <<wpgen-workload,`wpgen workload`>>
 
@@ -41,21 +42,22 @@ variables.
 
 === SEE ALSO
 
-* <<wpgen-check,`wpgen check`>> - Compare a WorkloadPolicy with the images of a workload
+* <<wpgen-check,`wpgen check`>> - Compare a WorkloadPolicy with the images of a workload or check it against the deny list
+* <<wpgen-deny-groups,`wpgen deny-groups`>> - List the groups of the deny list
 * <<wpgen-image,`wpgen image`>> - Draft a WorkloadPolicy from a single container image
 * <<wpgen-workload,`wpgen workload`>> - Draft one WorkloadPolicy per workload of a manifest file
 
 [#wpgen-check]
 == `wpgen check`
 
-Compare a WorkloadPolicy with the images of a workload.
+Compare a WorkloadPolicy with the images of a workload or check it against the deny list.
 
-POLICY_FILE has one WorkloadPolicy or one WorkloadPolicyProposal. Use "-" to
-read from standard input. The images come from the one workload of the file
-given with --workload, or from --image.
+POLICY_FILE has one or more YAML or JSON documents. Use "-" to read from
+standard input.
 
-For each container of the policy, wpgen lists the allowed paths that are not
-executables in the image, and counts the executables of the image that the
+When given --workload or --image, wpgen compares the policy with the container
+images. For each container of the policy, wpgen lists the allowed paths that are
+not executables in the image, and counts the executables of the image that the
 policy does not allow. A learned policy usually does not allow most of the
 executables of the image, so this count is not a problem. Use
 --list-not-allowed to list them.
@@ -66,16 +68,32 @@ path. The enforcer reports the real path, so the policy must allow it.
 The exit code is 1 when at least one allowed path is not an executable in
 the image. This happens after an image update that removes a file.
 
+The exit code is also 1 when an allowed path matches the deny list, even if
+the image contains the file. The deny list has the built-in groups that are
+on by default, and the files given with --deny-list. Run "wpgen deny-groups"
+to see the groups.
+
 The exit code is also 1 when a container of the workload has no rules in the
 policy, for example a new container. The enforcer does not protect such a
 container.
 
-The report goes to standard output, as a table or as JSON. Other messages go
-to standard error. The last lines on standard error are the verdict. They
-also count the allowed paths that wpgen skipped, and the containers of the
-policy that it did not check.
+With --fix, wpgen fixes the policy file. It removes the denied paths.
+Without --workload and --image, this is all that wpgen does, and it does not
+read container images. With --workload or --image, wpgen also removes the
+stale paths and replaces each symbolic link with its real path. It replaces a
+link only when the real path is an executable in the image and is not in the
+deny list. Otherwise it removes the link.
 
-*Usage:* `wpgen check POLICY_FILE (--workload FILE | --image IMAGE) [flags]`
+By default, --fix writes the fixed documents to standard output. To overwrite
+POLICY_FILE, use --in-place. wpgen keeps the content of all the documents,
+and the items of a List stay in their List. It writes the fields in
+alphabetical order and removes the comments.
+
+The report goes to standard output (or standard error when --fix writes fixed
+documents to standard output), as a table or as JSON. Other messages go to
+standard error. The last lines on standard error are the verdict.
+
+*Usage:* `wpgen check POLICY_FILE [--workload FILE | --image IMAGE] [flags]`
 
 === Examples
 
@@ -86,6 +104,18 @@ policy that it did not check.
   # Compare a policy with a single image
   wpgen check ./policy.yaml --image ghcr.io/example/api:2.3.0 --container-name api
 
+  # Check and remove denied paths from a policy file without reading images
+  wpgen check ./policy.yaml --fix --in-place
+
+  # Compare with images, fix denied and stale paths, and resolve symlinks in place
+  wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --fix --in-place
+
+  # Also fail when the policy allows a shell, but allow curl and wget
+  wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --deny-group shells --skip-deny-group download-tools
+
+  # Also fail when the policy allows a path of your own deny list
+  wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --deny-list ./deny.yaml
+
   # Write the report as JSON, with the executables that the policy does not allow
   wpgen check ./policy.yaml --workload ./deploy/nginx.yaml -o json --list-not-allowed
 ....
@@ -93,16 +123,91 @@ policy that it did not check.
 === Options
 
 ....
-      --container-name string            Container of the policy that runs --image (default: the only container of the policy)
-  -h, --help[=true|false]                help for check
-      --image string                     Image of one container of the policy
-      --image-src strings                Image sources to try, in order. Valid values: containerd, daemon, dir, docker, docker-archive, file, oci-archive, oci-dir, oci-registry, podman, pull, registry, singularity (default [file,docker,podman,registry])
-      --include-libraries[=true|false]   Count ELF shared libraries as executables. Programs load them, but do not run them
-      --include-unknown[=true|false]     Count files that are neither ELF programs nor scripts as executables, for example data files with an execute bit
-      --list-not-allowed[=true|false]    List the executables of the image that the policy does not allow, not only their number
-  -o, --output string                    Report format (table or json) (default "table")
-      --platform string                  Platform to select from a multi-platform image (default: linux/<host architecture>)
-      --workload string                  File with the workload that uses the policy ("-" for standard input)
+      --container-name string               Container of the policy that runs --image (default: the only container of the policy)
+      --deny-group strings                  Also deny the paths of these groups (comma-separated, can be repeated). See 'wpgen deny-groups'
+      --deny-list stringArray               File with paths, glob patterns and groups that a policy must never allow (can be repeated)
+      --fix[=true|false]                    Fix the policy by removing denied and stale paths and resolving symbolic links
+  -h, --help[=true|false]                   help for check
+      --image string                        Image of one container of the policy
+      --image-src strings                   Image sources to try, in order. Valid values: containerd, daemon, dir, docker, docker-archive, file, oci-archive, oci-dir, oci-registry, podman, pull, registry, singularity (default [file,docker,podman,registry])
+  -i, --in-place[=true|false]               Write the fixed result back to POLICY_FILE instead of standard output (requires --fix)
+      --include-libraries[=true|false]      Count ELF shared libraries as executables. Programs load them, but do not run them
+      --include-unknown[=true|false]        Count files that are neither ELF programs nor scripts as executables, for example data files with an execute bit
+      --list-not-allowed[=true|false]       List the executables of the image that the policy does not allow, not only their number
+      --no-builtin-deny-list[=true|false]   Do not use the built-in deny list. Use only the files given with --deny-list
+  -o, --output string                       Report format (table, json or yaml) (default "table")
+      --platform string                     Platform to select from a multi-platform image (default: linux/<host architecture>)
+      --skip-deny-group strings             Do not deny the paths of these groups (comma-separated, can be repeated)
+      --workload string                     File with the workload that uses the policy ("-" for standard input)
+....
+
+=== Options inherited from parent commands
+
+....
+      --color string   When to use colors: auto, always or never. auto follows NO_COLOR and CLICOLOR_FORCE (default "auto")
+....
+
+=== SEE ALSO
+
+* <<wpgen,`wpgen`>> - Draft WorkloadPolicy resources from container images
+
+[#wpgen-deny-groups]
+== `wpgen deny-groups`
+
+List the groups of the deny list.
+
+The deny list has the paths that a policy must never allow. wpgen image and
+wpgen workload leave them out of the drafts, wpgen check fails when a policy
+allows them, and wpgen check --fix removes them from policies.
+
+The deny list contains groups. Each group has a unique name and its own
+paths. If you select or skip a group, the other groups do not change. wpgen
+has built-in groups, and most of them are on by default. The opt-in groups
+contain programs that many workloads run, for example shells and
+interpreters. All the commands accept the same flags to choose the groups:
+
+  --deny-group             also deny these groups, for example opt-in groups
+  --skip-deny-group        do not deny these groups
+  --deny-list              add the paths and the groups of a file
+  --no-builtin-deny-list   do not use the built-in groups at all
+
+The denied groups are the groups that are on by default, plus --deny-group,
+minus --skip-deny-group. The order of the flags does not matter.
+
+wpgen denies the commands of a group in /bin, /sbin, /usr/bin, /usr/sbin,
+/usr/local/bin and /usr/local/sbin. It matches paths as written and does not
+resolve symbolic links.
+
+The table shows all the groups, and whether the flags deny them. With -o yaml
+or -o json, wpgen writes the denied groups and paths as a deny list file. To
+keep the same deny list when you update wpgen, use this file with
+--no-builtin-deny-list and --deny-list.
+
+*Usage:* `wpgen deny-groups [flags]`
+
+=== Examples
+
+....
+  # List the groups
+  wpgen deny-groups
+
+  # Show which groups a selection denies
+  wpgen deny-groups --deny-group shells,python --skip-deny-group download-tools
+
+  # Freeze the deny list in a file, and use it in CI
+  wpgen deny-groups -o yaml > deny.yaml
+  wpgen check ./policy.yaml --workload ./deploy/nginx.yaml --no-builtin-deny-list --deny-list ./deny.yaml
+....
+
+=== Options
+
+....
+      --deny-group strings                  Also deny the paths of these groups (comma-separated, can be repeated). See 'wpgen deny-groups'
+      --deny-list stringArray               File with paths, glob patterns and groups that a policy must never allow (can be repeated)
+  -h, --help[=true|false]                   help for deny-groups
+      --no-builtin-deny-list[=true|false]   Do not use the built-in deny list. Use only the files given with --deny-list
+  -o, --output string                       Output format (table, yaml or json) (default "table")
+      --skip-deny-group strings             Do not deny the paths of these groups (comma-separated, can be repeated)
 ....
 
 === Options inherited from parent commands
@@ -125,7 +230,9 @@ of the pod. The policy allows the programs and the scripts of the image: the
 regular files that have an execute permission bit set, and that are ELF
 programs or start with "#!". wpgen skips the shared libraries, and the
 files that are neither programs nor scripts. Use --include-libraries and
---include-unknown to keep them.
+--include-unknown to keep them. The policy never allows the paths of the
+deny list. The deny list has the built-in groups that are on by default, and
+the files given with --deny-list. Run "wpgen deny-groups" to see the groups.
 
 The output is a draft. Review the allowed paths, and remove the ones that the
 workload does not run.
@@ -154,17 +261,21 @@ The policy goes to standard output. Messages go to standard error.
 === Options
 
 ....
-      --container-name string            Name of the container in spec.rulesByContainer (default "main")
-  -h, --help[=true|false]                help for image
-      --image-src strings                Image sources to try, in order. Valid values: containerd, daemon, dir, docker, docker-archive, file, oci-archive, oci-dir, oci-registry, podman, pull, registry, singularity (default [file,docker,podman,registry])
-      --include-libraries[=true|false]   Count ELF shared libraries as executables. Programs load them, but do not run them
-      --include-unknown[=true|false]     Count files that are neither ELF programs nor scripts as executables, for example data files with an execute bit
-      --mode string                      Policy mode (monitor or protect) (default "monitor")
-      --name string                      Name of the policy (default: last path element of the image repository, or "todo" when wpgen cannot derive it)
-      --namespace string                 Namespace of the policy (default "default")
-  -o, --output string                    Output format (yaml or json) (default "yaml")
-      --platform string                  Platform to select from a multi-platform image (default: linux/<host architecture>)
-      --warn-threshold int               Print a warning when a container allows more executables than this value (0 disables the warning) (default 50)
+      --container-name string               Name of the container in spec.rulesByContainer (default "main")
+      --deny-group strings                  Also deny the paths of these groups (comma-separated, can be repeated). See 'wpgen deny-groups'
+      --deny-list stringArray               File with paths, glob patterns and groups that a policy must never allow (can be repeated)
+  -h, --help[=true|false]                   help for image
+      --image-src strings                   Image sources to try, in order. Valid values: containerd, daemon, dir, docker, docker-archive, file, oci-archive, oci-dir, oci-registry, podman, pull, registry, singularity (default [file,docker,podman,registry])
+      --include-libraries[=true|false]      Count ELF shared libraries as executables. Programs load them, but do not run them
+      --include-unknown[=true|false]        Count files that are neither ELF programs nor scripts as executables, for example data files with an execute bit
+      --mode string                         Policy mode (monitor or protect) (default "monitor")
+      --name string                         Name of the policy (default: last path element of the image repository, or "todo" when wpgen cannot derive it)
+      --namespace string                    Namespace of the policy (default "default")
+      --no-builtin-deny-list[=true|false]   Do not use the built-in deny list. Use only the files given with --deny-list
+  -o, --output string                       Output format (yaml or json) (default "yaml")
+      --platform string                     Platform to select from a multi-platform image (default: linux/<host architecture>)
+      --skip-deny-group strings             Do not deny the paths of these groups (comma-separated, can be repeated)
+      --warn-threshold int                  Print a warning when a container allows more executables than this value (0 disables the warning) (default 50)
 ....
 
 === Options inherited from parent commands
@@ -191,7 +302,8 @@ Each policy has one entry per container and init container. Each image is
 scanned once, also when more containers use it. As with wpgen image, the
 policy allows the programs and the scripts of the image, and skips the
 shared libraries and the other files, unless you use --include-libraries or
---include-unknown.
+--include-unknown. The policies never allow the paths of the deny list, as
+with wpgen image.
 
 The output is a draft. Review the allowed paths of each policy, and remove the
 ones that the workload does not run.
@@ -224,14 +336,18 @@ The policies go to standard output. Messages go to standard error.
 === Options
 
 ....
-  -h, --help[=true|false]                help for workload
-      --image-src strings                Image sources to try, in order. Valid values: containerd, daemon, dir, docker, docker-archive, file, oci-archive, oci-dir, oci-registry, podman, pull, registry, singularity (default [file,docker,podman,registry])
-      --include-libraries[=true|false]   Count ELF shared libraries as executables. Programs load them, but do not run them
-      --include-unknown[=true|false]     Count files that are neither ELF programs nor scripts as executables, for example data files with an execute bit
-      --mode string                      Policy mode (monitor or protect) (default "monitor")
-  -o, --output string                    Output format (yaml or json) (default "yaml")
-      --platform string                  Platform to select from a multi-platform image (default: linux/<host architecture>)
-      --warn-threshold int               Print a warning when a container allows more executables than this value (0 disables the warning) (default 50)
+      --deny-group strings                  Also deny the paths of these groups (comma-separated, can be repeated). See 'wpgen deny-groups'
+      --deny-list stringArray               File with paths, glob patterns and groups that a policy must never allow (can be repeated)
+  -h, --help[=true|false]                   help for workload
+      --image-src strings                   Image sources to try, in order. Valid values: containerd, daemon, dir, docker, docker-archive, file, oci-archive, oci-dir, oci-registry, podman, pull, registry, singularity (default [file,docker,podman,registry])
+      --include-libraries[=true|false]      Count ELF shared libraries as executables. Programs load them, but do not run them
+      --include-unknown[=true|false]        Count files that are neither ELF programs nor scripts as executables, for example data files with an execute bit
+      --mode string                         Policy mode (monitor or protect) (default "monitor")
+      --no-builtin-deny-list[=true|false]   Do not use the built-in deny list. Use only the files given with --deny-list
+  -o, --output string                       Output format (yaml or json) (default "yaml")
+      --platform string                     Platform to select from a multi-platform image (default: linux/<host architecture>)
+      --skip-deny-group strings             Do not deny the paths of these groups (comma-separated, can be repeated)
+      --warn-threshold int                  Print a warning when a container allows more executables than this value (0 disables the warning) (default 50)
 ....
 
 === Options inherited from parent commands

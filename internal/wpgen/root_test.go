@@ -39,13 +39,13 @@ func TestExecute(t *testing.T) {
 			name:    "check passes",
 			args:    []string{"check", matching, "--image", img, "--image-src", "oci-dir"},
 			code:    0,
-			message: "No allowed path is stale.",
+			message: "No allowed path is stale or denied.",
 		},
 		{
 			name:    "command error",
 			args:    []string{"check", policy},
 			code:    1,
-			message: "at least one of the flags in the group [workload image] is required",
+			message: "at least one of --workload or --image is required (or use --fix)",
 			errors:  1,
 		},
 	}

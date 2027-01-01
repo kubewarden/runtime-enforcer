@@ -168,7 +168,7 @@ jobs:
     uses: moio/hammock/.github/workflows/ci-fix-collect.yml@57080aa6c209e6e0247a5c7f7c7252ec8876c696 # v1.2.0
     with:
       sherpa-version: v1.2.0
-      sherpa-sha256: f17b2dbca94907aec22462e0ffdc8642f6e1507ae5ad15a0a9ce889e251a680d
+      sherpa-sha256: f1d581ba7509c03733af8f22703abaabacaa10d988a7a3032c98fbaa6c1c6291
 
   sherpa-fix:
     name: "Sherpa CI fix: fix"
@@ -210,7 +210,7 @@ jobs:
       - uses: moio/hammock/actions/ci-fix@57080aa6c209e6e0247a5c7f7c7252ec8876c696 # v1.2.0
         with:
           sherpa-version: v1.2.0
-          sherpa-sha256: f17b2dbca94907aec22462e0ffdc8642f6e1507ae5ad15a0a9ce889e251a680d
+          sherpa-sha256: f1d581ba7509c03733af8f22703abaabacaa10d988a7a3032c98fbaa6c1c6291
 
   sherpa-open-pr:
     name: "Sherpa CI fix: open PR"
@@ -219,7 +219,7 @@ jobs:
     uses: moio/hammock/.github/workflows/ci-fix-open-pr.yml@57080aa6c209e6e0247a5c7f7c7252ec8876c696 # v1.2.0
     with:
       sherpa-version: v1.2.0
-      sherpa-sha256: f17b2dbca94907aec22462e0ffdc8642f6e1507ae5ad15a0a9ce889e251a680d
+      sherpa-sha256: f1d581ba7509c03733af8f22703abaabacaa10d988a7a3032c98fbaa6c1c6291
     secrets:
       app-id: ${{ secrets.APP_ID }}
       app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
